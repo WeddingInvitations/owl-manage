@@ -617,7 +617,13 @@ async function refreshFamily(family, { focusSelectedDay = false } = {}) {
     if (activeFamily === family && remainingLabel) {
       const remaining = remainingOwnSessions(monthSessions);
       remainingLabel.classList.toggle("hidden", remaining === null);
-      remainingLabel.textContent = remaining === null ? "" : `${remaining} ${remaining === 1 ? "sesión disponible" : "sesiones disponibles"} en ${monthLabel(selectedDate)}`;
+      remainingLabel.replaceChildren();
+      if (remaining !== null) {
+        remainingLabel.append(
+          element("strong", "", `${remaining} ${remaining === 1 ? "clase pendiente" : "clases pendientes"}`),
+          element("small", "", monthLabel(selectedDate))
+        );
+      }
     }
     const sessions = weekSessionsByMonth.flat().map((session) => {
       const past = new Date(session.startTimestamp).getTime() <= Date.now();

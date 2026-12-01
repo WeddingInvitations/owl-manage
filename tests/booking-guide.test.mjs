@@ -12,19 +12,19 @@ test('published guide is an unchanged copy of the original PDF', async () => {
   assert.deepEqual(published, original);
 });
 
-test('guide is available before login and inside the shared Pilates/Barre booking panel', async () => {
+test('guide is available in the header before and after login, with an accessible info button', async () => {
   const html = await readFile(new URL('public-reservas/index.html', root), 'utf8');
+  const header = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
   const welcome = html.slice(html.indexOf('<section id="welcomePanel"'), html.indexOf('<section id="pendingPanel"'));
   const booking = html.slice(html.indexOf('<section id="bookingPanel"'), html.indexOf('<div id="profileSettingsModal"'));
-  for (const panel of [welcome, booking]) {
-    const button = panel.match(/<button\b[^>]*data-guide-open[^>]*>[\s\S]*?<\/button>/)?.[0];
-    assert.ok(button, 'Each panel needs a guide button');
-    assert.ok(button.includes('type="button"'));
-    assert.ok(button.includes('aria-haspopup="dialog"'));
-    assert.ok(button.includes('aria-controls="bookingGuideDialog"'));
-    assert.ok(button.includes('Guía de uso'));
-    assert.equal(button.includes('target="_blank"'), false);
-  }
+  const button = header.match(/<button\b[^>]*data-guide-open[^>]*>[\s\S]*?<\/button>/)?.[0];
+  assert.ok(button);
+  assert.match(button, /type="button"/);
+  assert.match(button, /aria-label="Abrir guía de uso"/);
+  assert.match(button, /aria-haspopup="dialog"/);
+  assert.match(button, /aria-controls="bookingGuideDialog"/);
+  assert.match(button, />i<\/button>/);
+  assert.doesNotMatch(welcome + booking, /data-guide-open/);
   assert.match(html, /<dialog id="bookingGuideDialog"[^>]*aria-labelledby="bookingGuideTitle"/);
   assert.match(html, /id="bookingGuideClose"[^>]*>Cerrar guía ×<\/button>/);
   assert.match(html, /data-guide-src="docs\/guia_the_nest_estilo_web.pdf"/);
