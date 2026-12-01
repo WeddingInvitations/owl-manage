@@ -12,7 +12,7 @@
     <link rel="manifest" href="manifest.webmanifest?v=20261112logo1" />
     <link rel="apple-touch-icon" sizes="180x180" href="icons/the-nest-180.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="icons/the-nest-32.png" />
-    <link rel="stylesheet" href="css/styles.css?v=20261126multi1" />
+    <link rel="stylesheet" href="css/styles.css?v=20261201remaining1" />
     <link rel="stylesheet" href="css/booking.css?v=20261126multi1" />
   </head>
   <body>
@@ -90,7 +90,10 @@
         <div class="booking-intro">
           <div>
             <span class="eyebrow">BIENVENIDA, <span id="memberName">ALUMNA</span></span>
-            <h1>Reserva tu <em>clase.</em></h1>
+            <div class="booking-title-row">
+              <h1>Reserva tu <em>clase.</em></h1>
+              <p id="bookingRemaining" class="booking-remaining hidden" role="status" aria-live="polite"></p>
+            </div>
             <p>Reserva tu plaza en el horario semanal. Consulta las plazas disponibles en cada clase.</p>
           </div>
           <div class="booking-intro-actions">
@@ -180,6 +183,6 @@
     <footer class="site-footer"><span>THE NEST</span><span>Muévete a tu ritmo.</span></footer>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="js/guide.js?v=20261112guide2"></script>
-    <script type="module" src="js/app.js?v=20261126repeat1"></script>
+    <script type="module" src="js/app.js?v=20261201remaining1"></script>
   </body>
 </html>

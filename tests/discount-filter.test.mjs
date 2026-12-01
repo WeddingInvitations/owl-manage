@@ -51,7 +51,9 @@ test('all seven selectors initialize and changing them rerenders the correct lis
     initializeDiscountFilters(Object.fromEntries(lists.map((list) => [list, () => { calls[list] += 1; }])));
     for (const list of lists) {
       const select = selectors.get(`${list}DiscountReasonFilter`);
-      assert.deepEqual(select.options.map((option) => option.value), discountReasonOptions.map(([value]) => value));
+      const expected = discountReasonOptions.map(([value]) => value);
+      if (list !== 'pilates') expected.splice(-1, 0, 'Multidisciplina');
+      assert.deepEqual(select.options.map((option) => option.value), expected);
       select.value = 'Funcionario';
       select.listeners.change();
       await Promise.resolve();
@@ -62,6 +64,9 @@ test('all seven selectors initialize and changing them rerenders the correct lis
       assert.equal(matchesListDiscountReason(list, ''), true);
     }
     assert.equal(matchesListDiscountReason('missing', 'Familiar'), true);
+    selectors.get('acroDiscountReasonFilter').value = 'Multidisciplina';
+    assert.equal(matchesListDiscountReason('acro', 'Multidisciplina'), true);
+    assert.equal(matchesListDiscountReason('acro', 'Familiar'), false);
   } finally {
     globalThis.document = previousDocument;
     globalThis.Option = previousOption;

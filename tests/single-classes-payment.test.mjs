@@ -148,3 +148,14 @@ for (const [role, value] of [['tariff', 'Bono 10 Clases Telas'], ['discount-reas
     if (role === 'discount-reason') assert.equal(harness.fields['singleclasses-final-price'].textContent, '13.50');
   });
 }
+
+test('Multidisciplina previews and saves a 10% discount on Clases Sueltas', async () => {
+  const harness = setup();
+  harness.change('discount-reason', 'Multidisciplina');
+  assert.equal(harness.fields['singleclasses-discount-display'].textContent, '10%');
+  assert.equal(harness.fields['singleclasses-final-price'].textContent, '13.50');
+  await harness.clickHandlers.click();
+  assert.equal(harness.writes[0][2].discountReason, 'Multidisciplina');
+  assert.equal(harness.writes[0][2].discount, 10);
+  assert.equal(harness.writes[0][2].price, 13.5);
+});

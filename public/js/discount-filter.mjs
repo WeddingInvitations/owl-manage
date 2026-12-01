@@ -9,6 +9,8 @@ export const discountReasonOptions = [
   ['Otro', 'Otro'],
 ];
 
+const multidisciplineLists = new Set(['athlete', 'acro', 'acroKids', 'halte', 'telas', 'singleClasses']);
+
 export function matchesDiscountReason(reason, selected = 'ALL') {
   if (selected === 'ALL') return true;
   const actual = String(reason ?? '').trim() || 'Ninguno';
@@ -25,7 +27,10 @@ export function initializeDiscountFilters(renderers) {
   for (const [list, render] of Object.entries(renderers)) {
     const select = document.getElementById(`${list}DiscountReasonFilter`);
     if (!select) continue;
-    select.replaceChildren(...discountReasonOptions.map(([value, label]) => new Option(label, value)));
+    const options = multidisciplineLists.has(list)
+      ? [...discountReasonOptions.slice(0, -1), ['Multidisciplina', 'Multidisciplina (10%)'], discountReasonOptions.at(-1)]
+      : discountReasonOptions;
+    select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
     select.value = 'ALL';
     select.addEventListener('change', () => {
       Promise.resolve().then(render).catch((error) => console.error(`Error filtering ${list} by discount reason:`, error));

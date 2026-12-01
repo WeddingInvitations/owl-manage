@@ -42,7 +42,7 @@ import { updatePassword } from "https://www.gstatic.com/firebasejs/10.12.4/fireb
 import { initializeCaja, initializeInventory } from "./caja.js?v=20260622a";
 import { initializeWodBuster, setCurrentUserId } from "./wodbuster.js?v=20261104a";
 import { initializeNestCalendar } from "./nest-calendar.js?v=20261111b";
-import { initializeDiscountFilters, matchesListDiscountReason } from "./discount-filter.mjs?v=20261114a";
+import { initializeDiscountFilters, matchesListDiscountReason } from "./discount-filter.mjs?v=20261201multidisciplina1";
 import { initializeNestBookings, refreshNestBookings } from "./nest-booking.js?v=20261109b";
 import {
   initializePilates,
@@ -184,11 +184,7 @@ function calculatePrice(athlete) {
   const tariff = athlete.tariff || "8/mes";
   const plan = tariffPlanMap.get(tariff) || tariffPlanMap.get("8/mes");
   const basePrice = plan.priceTotal;
-  let discount = 0;
-  if (athlete.discountReason === 'promoApertura') discount = 15;
-  else if (athlete.discountReason === 'Familiar') discount = 10;
-  else if (athlete.discountReason === 'Funcionario') discount = 10;
-  else if (athlete.discountReason === 'Mañanas') discount = 10;
+  const discount = calculateDiscountFromReason(athlete.discountReason);
   return basePrice * (1 - discount / 100);
 }
 
@@ -196,11 +192,7 @@ function calculateAcroPrice(athlete) {
   const tariff = athlete.tariff || "4/mes";
   const plan = acroTariffPlanMap.get(tariff) || acroTariffPlanMap.get("4/mes");
   const basePrice = plan.priceTotal;
-  let discount = 0;
-  if (athlete.discountReason === 'promoApertura') discount = 15;
-  else if (athlete.discountReason === 'Familiar') discount = 10;
-  else if (athlete.discountReason === 'Funcionario') discount = 10;
-  else if (athlete.discountReason === 'Mañanas') discount = 10;
+  const discount = calculateDiscountFromReason(athlete.discountReason);
   return basePrice * (1 - discount / 100);
 }
 
@@ -208,11 +200,7 @@ function calculateHaltePrice(athlete) {
   const tariff = athlete.tariff || "Pequeña";
   const plan = halteTariffPlanMap.get(tariff) || halteTariffPlanMap.get("Pequeña");
   const basePrice = plan.priceTotal;
-  let discount = 0;
-  if (athlete.discountReason === 'promoApertura') discount = 15;
-  else if (athlete.discountReason === 'Familiar') discount = 10;
-  else if (athlete.discountReason === 'Funcionario') discount = 10;
-  else if (athlete.discountReason === 'Mañanas') discount = 10;
+  const discount = calculateDiscountFromReason(athlete.discountReason);
   return basePrice * (1 - discount / 100);
 }
 
@@ -220,11 +208,7 @@ function calculateSingleClassesPrice(athlete) {
   const tariff = athlete.tariff || "Clase Crossfit";
   const plan = singleClassesTariffPlanMap.get(tariff) || singleClassesTariffPlanMap.get("Clase Crossfit");
   const basePrice = plan.priceTotal;
-  let discount = 0;
-  if (athlete.discountReason === 'promoApertura') discount = 15;
-  else if (athlete.discountReason === 'Familiar') discount = 10;
-  else if (athlete.discountReason === 'Funcionario') discount = 10;
-  else if (athlete.discountReason === 'Mañanas') discount = 10;
+  const discount = calculateDiscountFromReason(athlete.discountReason);
   return basePrice * (1 - discount / 100);
 }
 
@@ -1063,6 +1047,7 @@ function filterAndRenderAthleteList() {
     else if (discountReason === 'Funcionario') displayDiscount = 10;
     else if (discountReason === 'Mañanas') displayDiscount = 10;
     else if (discountReason === 'Amigo') displayDiscount = 10;
+    else if (discountReason === 'Multidisciplina') displayDiscount = 10;
     else if (discountReason === 'Ninguno') displayDiscount = 0;
     const paid = Boolean(current?.paid);
     const paymentMethod = current?.paymentMethod || previous?.paymentMethod || lastPaid?.paymentMethod || "Efectivo";
@@ -1099,6 +1084,7 @@ function filterAndRenderAthleteList() {
           <option value="Funcionario" ${discountReason === "Funcionario" ? "selected" : ""}>Funcionario</option>
           <option value="Mañanas" ${discountReason === "Mañanas" ? "selected" : ""}>Mañanas</option>
           <option value="Amigo" ${discountReason === "Amigo" ? "selected" : ""}>Amigo</option>
+          <option value="Multidisciplina" ${discountReason === "Multidisciplina" ? "selected" : ""}>Multidisciplina (10%)</option>
         </select>
       </td>
       <td><span data-role="final-price" data-id="${athlete.id}">${price.toFixed(2)}</span> €</td>
@@ -1233,6 +1219,7 @@ async function refreshAthleteMonthly() {
     else if (discountReason === 'Funcionario') discount = 10;
     else if (discountReason === 'Mañanas') discount = 10;
     else if (discountReason === 'Amigo') discount = 10;
+    else if (discountReason === 'Multidisciplina') discount = 10;
     const price = basePrice * (1 - discount / 100);
     const paid = Boolean(current?.paid);
     const active = paid;
@@ -1623,6 +1610,7 @@ function filterAndRenderAcroList() {
     else if (discountReason === 'Familiar') displayDiscount = 10;
     else if (discountReason === 'Funcionario') displayDiscount = 10;
     else if (discountReason === 'Mañanas') displayDiscount = 10;
+    else if (discountReason === 'Multidisciplina') displayDiscount = 10;
     else if (discountReason === 'Ninguno') displayDiscount = 0;
     const paid = Boolean(current?.paid);
     const paymentMethod = current?.paymentMethod || previous?.paymentMethod || lastPaid?.paymentMethod || "Efectivo";
@@ -1656,6 +1644,7 @@ function filterAndRenderAcroList() {
           <option value="Familiar" ${discountReason === "Familiar" ? "selected" : ""}>Familiar</option>
           <option value="Funcionario" ${discountReason === "Funcionario" ? "selected" : ""}>Funcionario</option>
           <option value="Mañanas" ${discountReason === "Mañanas" ? "selected" : ""}>Mañanas</option>
+          <option value="Multidisciplina" ${discountReason === "Multidisciplina" ? "selected" : ""}>Multidisciplina (10%)</option>
           <option value="Otro" ${discountReason === "Otro" ? "selected" : ""}>Otro</option>
         </select>
       </td>
@@ -1758,6 +1747,7 @@ function filterAndRenderAcroKidsList() {
     else if (discountReason === 'Familiar') displayDiscount = 10;
     else if (discountReason === 'Funcionario') displayDiscount = 10;
     else if (discountReason === 'Mañanas') displayDiscount = 10;
+    else if (discountReason === 'Multidisciplina') displayDiscount = 10;
     else if (discountReason === 'Ninguno') displayDiscount = 0;
     const paid = isPaidValue(current?.paid);
     const paymentMethod = current?.paymentMethod || previous?.paymentMethod || lastPaid?.paymentMethod || "Efectivo";
@@ -1791,6 +1781,7 @@ function filterAndRenderAcroKidsList() {
           <option value="Familiar" ${discountReason === "Familiar" ? "selected" : ""}>Familiar</option>
           <option value="Funcionario" ${discountReason === "Funcionario" ? "selected" : ""}>Funcionario</option>
           <option value="Mañanas" ${discountReason === "Mañanas" ? "selected" : ""}>Mañanas</option>
+          <option value="Multidisciplina" ${discountReason === "Multidisciplina" ? "selected" : ""}>Multidisciplina (10%)</option>
           <option value="Otro" ${discountReason === "Otro" ? "selected" : ""}>Otro</option>
         </select>
       </td>
@@ -2803,7 +2794,8 @@ function filterAndRenderHalteList() {
     const tariff = current?.tariff || previous?.tariff || lastPaid?.tariff || "4/mes";
     const fallbackPlan = { durationMonths: 1, priceTotal: 0, priceMonthly: 0 };
     const plan = halteTariffPlanMap.get(tariff) || halteTariffPlanMap.get("4/mes") || fallbackPlan;
-    const price = current?.price ?? previous?.price ?? lastPaid?.price ?? plan.priceTotal ?? 0;
+    const price = current?.basePrice ?? current?.price ?? previous?.basePrice ?? previous?.price ?? lastPaid?.basePrice ?? lastPaid?.price ?? plan.priceTotal ?? 0;
+    const finalPrice = current?.finalPrice ?? current?.price ?? previous?.finalPrice ?? previous?.price ?? lastPaid?.finalPrice ?? lastPaid?.price ?? price;
     const discount = current?.discount ?? previous?.discount ?? lastPaid?.discount ?? 0;
     const discountReason = current?.discountReason ?? previous?.discountReason ?? lastPaid?.discountReason ?? "";
     let displayDiscount = discount;
@@ -2811,6 +2803,7 @@ function filterAndRenderHalteList() {
     else if (discountReason === 'Familiar') displayDiscount = 10;
     else if (discountReason === 'Funcionario') displayDiscount = 10;
     else if (discountReason === 'Mañanas') displayDiscount = 10;
+    else if (discountReason === 'Multidisciplina') displayDiscount = 10;
     else if (discountReason === 'Ninguno') displayDiscount = 0;
     const paid = Boolean(current?.paid);
     const paymentMethod = current?.paymentMethod || previous?.paymentMethod || lastPaid?.paymentMethod || "Efectivo";
@@ -2844,10 +2837,11 @@ function filterAndRenderHalteList() {
           <option value="Familiar" ${discountReason === "Familiar" ? "selected" : ""}>Familiar</option>
           <option value="Funcionario" ${discountReason === "Funcionario" ? "selected" : ""}>Funcionario</option>
           <option value="Mañanas" ${discountReason === "Mañanas" ? "selected" : ""}>Mañanas</option>
+          <option value="Multidisciplina" ${discountReason === "Multidisciplina" ? "selected" : ""}>Multidisciplina (10%)</option>
           <option value="Otro" ${discountReason === "Otro" ? "selected" : ""}>Otro</option>
         </select>
       </td>
-      <td><span data-role="halte-final-price" data-id="${athlete.id}">${price.toFixed(2)}</span> €</td>
+      <td><span data-role="halte-final-price" data-id="${athlete.id}">${finalPrice.toFixed(2)}</span> €</td>
       <td style="min-width:110px;">
         <select data-role="halte-paid" data-id="${athlete.id}" class="${paid ? "select-paid" : "select-unpaid"}">
           <option value="SI" ${paid ? "selected" : ""}>Sí</option>
@@ -3240,13 +3234,8 @@ function filterAndRenderTelasList() {
       const sel = opt === e.tariff ? "selected" : "";
       return `<option value="${opt}" ${sel}>${opt}</option>`;
     }).join("");
-    const reasonOptions = ["", "Familiar", "Funcionario", "Mañanas", "Otro"];
-    const reasonOptionsHtml = reasonOptions.map((opt) => {
-      const sel = opt === e.discountReason ? "selected" : "";
-      return `<option value="${opt}" ${sel}>${opt}</option>`;
-    }).join("");
     const discountDisplay = `${e.discount}%`;
-    const finalPrice = e.price * (1 - e.discount / 100);
+    const finalPrice = e.finalPrice ?? e.price * (1 - e.discount / 100);
     const paid = e.paid;
     const paymentMethod = e.paymentMethod || "Efectivo";
     row.dataset.id = e.athlete.id;
@@ -3264,7 +3253,7 @@ function filterAndRenderTelasList() {
           ${tariffOptionsHtml}
         </select>
       </td>
-      <td><span data-role="telas-price" data-id="${e.athlete.id}">${e.price.toFixed(2)}</span> €</td>
+      <td><span data-role="telas-price" data-id="${e.athlete.id}">${(e.basePrice ?? e.price).toFixed(2)}</span> €</td>
       <td><span data-role="telas-discount-display" data-id="${e.athlete.id}">${discountDisplay}</span></td>
       <td>
         <select data-role="telas-discount-reason" data-id="${e.athlete.id}">
@@ -3273,6 +3262,7 @@ function filterAndRenderTelasList() {
           <option value="Familiar" ${e.discountReason === "Familiar" ? "selected" : ""}>Familiar</option>
           <option value="Funcionario" ${e.discountReason === "Funcionario" ? "selected" : ""}>Funcionario</option>
           <option value="Mañanas" ${e.discountReason === "Mañanas" ? "selected" : ""}>Mañanas</option>
+          <option value="Multidisciplina" ${e.discountReason === "Multidisciplina" ? "selected" : ""}>Multidisciplina (10%)</option>
           <option value="Otro" ${e.discountReason === "Otro" ? "selected" : ""}>Otro</option>
         </select>
       </td>
@@ -3381,6 +3371,8 @@ async function refreshTelasMonthly() {
       discount,
       discountReason,
       price,
+      basePrice: am?.basePrice,
+      finalPrice: am?.finalPrice,
       isPaymentMonth,
       lastUpdate,
       paymentMethod,
@@ -3615,6 +3607,8 @@ async function refreshSingleClassesMonthly() {
       discount,
       discountReason,
       price,
+      basePrice: am?.basePrice,
+      finalPrice: am?.finalPrice,
       isPaymentMonth,
       lastUpdate,
       paymentMethod,
@@ -3688,7 +3682,7 @@ function filterAndRenderSingleClassesList() {
         ? `${e.discount}%`
         : `${e.discount}%`
       : `${e.discount}%`;
-    const finalPrice = e.price * (1 - e.discount / 100);
+    const finalPrice = e.finalPrice ?? e.price * (1 - e.discount / 100);
     const paid = e.paid;
     row.dataset.id = e.athlete.id;
     row.dataset.name = athleteName;
@@ -3705,7 +3699,7 @@ function filterAndRenderSingleClassesList() {
           ${tariffOptionsHtml}
         </select>
       </td>
-      <td><span data-role="singleclasses-price" data-id="${e.athlete.id}">${e.price.toFixed(2)}</span> €</td>
+      <td><span data-role="singleclasses-price" data-id="${e.athlete.id}">${(e.basePrice ?? e.price).toFixed(2)}</span> €</td>
       <td>
         <span data-role="singleclasses-discount-display" data-id="${e.athlete.id}">${discountDisplay}</span>
       </td>
@@ -3716,6 +3710,7 @@ function filterAndRenderSingleClassesList() {
           <option value="Familiar" ${e.discountReason === "Familiar" ? "selected" : ""}>Familiar</option>
           <option value="Funcionario" ${e.discountReason === "Funcionario" ? "selected" : ""}>Funcionario</option>
           <option value="Mañanas" ${e.discountReason === "Mañanas" ? "selected" : ""}>Mañanas</option>
+          <option value="Multidisciplina" ${e.discountReason === "Multidisciplina" ? "selected" : ""}>Multidisciplina (10%)</option>
           <option value="Otro" ${e.discountReason === "Otro" ? "selected" : ""}>Otro</option>
         </select>
       </td>
@@ -4652,6 +4647,7 @@ function calculateDiscountFromReason(reason) {
   if (reason === "Funcionario") return 10;
   if (reason === "Mañanas") return 10;
   if (reason === "Amigo") return 10;
+  if (reason === "Multidisciplina") return 10;
   return 0;
 }
 
@@ -4919,6 +4915,7 @@ async function saveHalteRow(row) {
         basePrice,
         discount: newDiscount,
         discountReason: newDiscountReason,
+        finalPrice: newPrice,
         paid: newPaid,
         paymentMethod: newPaymentMethod,
         active: newPaid,
@@ -4966,6 +4963,7 @@ async function saveTelasRow(row) {
         basePrice,
         discount: newDiscount,
         discountReason: newDiscountReason,
+        finalPrice: newPrice,
         paid: newPaid,
         paymentMethod: newPaymentMethod,
         active: newPaid,
@@ -5060,6 +5058,7 @@ async function saveSingleClassesRow(row) {
         basePrice,
         discount: newDiscount,
         discountReason: newDiscountReason,
+        finalPrice: newPrice,
         paid: newPaid,
         paymentMethod: newPaymentMethod,
         active: newPaid,
@@ -5616,6 +5615,7 @@ function downloadAthleteExcel() {
     else if (discountReason === 'Funcionario') displayDiscount = 10;
     else if (discountReason === 'Mañanas') displayDiscount = 10;
     else if (discountReason === 'Amigo') displayDiscount = 10;
+    else if (discountReason === 'Multidisciplina') displayDiscount = 10;
     else if (discountReason === 'Ninguno') displayDiscount = 0;
     const finalPrice = price * (1 - displayDiscount / 100);
     const paid = Boolean(current?.paid);
@@ -7381,12 +7381,7 @@ on(ui.athleteForm, "submit", async (event) => {
   const basePrice = plan.priceTotal;
   const discountReason = ui.athleteDiscountReason.value;
   let discount = parseFloat(ui.athleteDiscount.value) || 0;
-  // Apply predefined discounts
-  if (discountReason === 'promoApertura') discount = 15;
-  else if (discountReason === 'Familiar') discount = 10;
-  else if (discountReason === 'Funcionario') discount = 10;
-  else if (discountReason === 'Mañanas') discount = 10;
-  else if (discountReason === 'Ninguno') discount = 0;
+  if (discountReason !== 'Otro') discount = calculateDiscountFromReason(discountReason);
   const finalPrice = basePrice * (1 - discount / 100);
   const price = finalPrice; // Use final price with discount applied
   const paid = ui.athletePaid.value === "SI";
@@ -7456,12 +7451,7 @@ on(ui.athleteTariff, "change", () => {
 
 on(ui.athleteDiscountReason, "change", () => {
   const reason = ui.athleteDiscountReason.value;
-  let discountValue = 0;
-  if (reason === 'promoApertura') discountValue = 15;
-  else if (reason === 'Familiar') discountValue = 10;
-  else if (reason === 'Funcionario') discountValue = 10;
-  else if (reason === 'Mañanas') discountValue = 10;
-  ui.athleteDiscount.value = discountValue;
+  ui.athleteDiscount.value = calculateDiscountFromReason(reason);
   calculateAthleteFinalPrice();
 });
 
@@ -7495,12 +7485,7 @@ on(ui.acroForm, "submit", async (event) => {
   const basePrice = plan.priceTotal;
   const discountReason = ui.acroDiscountReason.value;
   let discount = parseFloat(ui.acroDiscount.value) || 0;
-  // Apply predefined discounts
-  if (discountReason === 'promoApertura') discount = 15;
-  else if (discountReason === 'Familiar') discount = 10;
-  else if (discountReason === 'Funcionario') discount = 10;
-  else if (discountReason === 'Mañanas') discount = 10;
-  else if (discountReason === 'Ninguno') discount = 0;
+  if (discountReason !== 'Otro') discount = calculateDiscountFromReason(discountReason);
   const finalPrice = basePrice * (1 - discount / 100);
   const price = finalPrice; // Use final price with discount applied
   const paid = ui.acroPaid.value === "SI";
@@ -7548,12 +7533,7 @@ on(ui.acroTariff, "change", () => {
 
 on(ui.acroDiscountReason, "change", () => {
   const reason = ui.acroDiscountReason.value;
-  let discountValue = 0;
-  if (reason === 'promoApertura') discountValue = 15;
-  else if (reason === 'Familiar') discountValue = 10;
-  else if (reason === 'Funcionario') discountValue = 10;
-  else if (reason === 'Mañanas') discountValue = 10;
-  ui.acroDiscount.value = discountValue;
+  ui.acroDiscount.value = calculateDiscountFromReason(reason);
   calculateAcroFinalPrice();
 });
 
@@ -7620,12 +7600,7 @@ on(ui.acroKidsForm, "submit", async (event) => {
     const basePrice = plan.priceTotal;
     const discountReason = ui.acroKidsDiscountReason.value;
     let discount = parseFloat(ui.acroKidsDiscount.value) || 0;
-    // Apply predefined discounts
-    if (discountReason === 'promoApertura') discount = 15;
-    else if (discountReason === 'Familiar') discount = 10;
-    else if (discountReason === 'Funcionario') discount = 10;
-    else if (discountReason === 'Mañanas') discount = 10;
-    else if (discountReason === 'Ninguno') discount = 0;
+    if (discountReason !== 'Otro') discount = calculateDiscountFromReason(discountReason);
     const finalPrice = basePrice * (1 - discount / 100);
     const price = finalPrice; // Use final price with discount applied
     const paid = ui.acroKidsPaid.value === "SI";
@@ -7685,12 +7660,7 @@ on(ui.acroKidsTariff, "change", () => {
 
 on(ui.acroKidsDiscountReason, "change", () => {
   const reason = ui.acroKidsDiscountReason.value;
-  let discountValue = 0;
-  if (reason === 'promoApertura') discountValue = 15;
-  else if (reason === 'Familiar') discountValue = 10;
-  else if (reason === 'Funcionario') discountValue = 10;
-  else if (reason === 'Mañanas') discountValue = 10;
-  ui.acroKidsDiscount.value = discountValue;
+  ui.acroKidsDiscount.value = calculateDiscountFromReason(reason);
   calculateAcroKidsFinalPrice();
 });
 
@@ -7938,7 +7908,8 @@ on(ui.halteForm, "submit", async (event) => {
       {
         name: athleteName,
         tariff,
-        price: basePrice,
+        price: discountReason === 'Multidisciplina' ? finalPrice : basePrice,
+        basePrice,
         discount,
         discountReason,
         finalPrice,
@@ -7968,12 +7939,7 @@ on(ui.halteTariff, "change", () => {
 
 on(ui.halteDiscountReason, "change", () => {
   const reason = ui.halteDiscountReason.value;
-  let discountValue = 0;
-  if (reason === 'promoApertura') discountValue = 15;
-  else if (reason === 'Familiar') discountValue = 10;
-  else if (reason === 'Funcionario') discountValue = 10;
-  else if (reason === 'Mañanas') discountValue = 10;
-  ui.halteDiscount.value = discountValue;
+  ui.halteDiscount.value = calculateDiscountFromReason(reason);
   calculateHalteFinalPrice();
 });
 
@@ -8051,7 +8017,8 @@ on(ui.telasForm, "submit", async (event) => {
       {
         name: athleteName,
         tariff,
-        price: basePrice,
+        price: discountReason === 'Multidisciplina' ? finalPrice : basePrice,
+        basePrice,
         discount,
         discountReason,
         finalPrice,
@@ -8084,12 +8051,7 @@ on(ui.telasTariff, "change", () => {
 
 on(ui.telasDiscountReason, "change", () => {
   const reason = ui.telasDiscountReason.value;
-  let discountValue = 0;
-  if (reason === 'promoApertura') discountValue = 15;
-  else if (reason === 'Familiar') discountValue = 10;
-  else if (reason === 'Funcionario') discountValue = 10;
-  else if (reason === 'Mañanas') discountValue = 10;
-  ui.telasDiscount.value = discountValue;
+  ui.telasDiscount.value = calculateDiscountFromReason(reason);
   calculateTelasFinalPrice();
 });
 
@@ -8344,7 +8306,8 @@ on(ui.singleClassesForm, "submit", async (event) => {
       {
         name: athleteName,
         tariff,
-        price: basePrice,
+        price: discountReason === 'Multidisciplina' ? finalPrice : basePrice,
+        basePrice,
         discount,
         discountReason,
         finalPrice,
@@ -8377,12 +8340,7 @@ on(ui.singleClassesTariff, "change", () => {
 
 on(ui.singleClassesDiscountReason, "change", () => {
   const reason = ui.singleClassesDiscountReason.value;
-  let discountValue = 0;
-  if (reason === 'promoApertura') discountValue = 15;
-  else if (reason === 'Familiar') discountValue = 10;
-  else if (reason === 'Funcionario') discountValue = 10;
-  else if (reason === 'Mañanas') discountValue = 10;
-  ui.singleClassesDiscount.value = discountValue;
+  ui.singleClassesDiscount.value = calculateDiscountFromReason(reason);
   calculateSingleClassesFinalPrice();
 });
 

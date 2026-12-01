@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createScheduleCache, applyBookingConfirmation, hasBookingAccess } from './schedule-cache.mjs';
+import { createScheduleCache, applyBookingConfirmation, hasBookingAccess, remainingOwnSessions } from './schedule-cache.mjs';
 
 test('20 simultaneous reads of one month use a single request', async () => {
   const cache = createScheduleCache();
@@ -66,6 +66,27 @@ const sessions = [
   { id: 'two', dateKey: '2099-01-06', monthlyUsed: 3, monthlyLimit: 4, activeForMonth: true, past: false, canBook: true },
   { id: 'otherMonth', dateKey: '2099-02-05', monthlyUsed: 0, monthlyLimit: 4, activeForMonth: true, past: false, canBook: true },
 ];
+
+test('remaining sessions follow the selected month and update after booking or cancellation', () => {
+  assert.equal(remainingOwnSessions(sessions.slice(0, 2)), 1);
+  assert.equal(remainingOwnSessions(sessions.slice(2)), 4);
+  const booked = applyBookingConfirmation(sessions.slice(0, 2), 'one', { reservedCount: 1, monthlyUsed: 4,
+    attendee: { athleteId: 'athlete', isCurrentUser: true } });
+  assert.equal(remainingOwnSessions(booked), 0);
+  const cancelled = applyBookingConfirmation(booked, 'one', { reservedCount: 0, monthlyUsed: 3,
+    athleteId: 'athlete' }, { cancelled: true });
+  assert.equal(remainingOwnSessions(cancelled), 1);
+});
+
+test('remaining sessions are hidden without a valid own paid quota', () => {
+  assert.equal(remainingOwnSessions([]), null);
+  for (const blocked of [{ actionsBlocked: true }, { canManageRoster: true },
+    { monthlyLimit: 0 }, { activeForMonth: false }, { paymentGrace: true },
+    { bookingAccessExpiresAt: '2000-01-01T00:00:00Z' }]) {
+    assert.equal(remainingOwnSessions([{ ...sessions[0], ...blocked }]), null);
+  }
+  assert.equal(remainingOwnSessions([{ ...sessions[0], monthlyUsed: 10 }]), 0);
+});
 
 test('booking confirmation updates occupancy, own status and whole-month quota without a fetch', async () => {
   const cache = createScheduleCache();

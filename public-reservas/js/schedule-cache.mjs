@@ -36,6 +36,13 @@ export function hasBookingAccess(session, now = Date.now()) {
     new Date(session.bookingAccessExpiresAt).getTime() > now));
 }
 
+export function remainingOwnSessions(sessions) {
+  const session = sessions.find((item) => !item.canManageRoster && hasBookingAccess(item) &&
+    Number.isInteger(item.monthlyLimit) && item.monthlyLimit > 0 &&
+    Number.isInteger(item.monthlyUsed) && item.monthlyUsed >= 0);
+  return session ? Math.max(0, session.monthlyLimit - session.monthlyUsed) : null;
+}
+
 export function applyBookingConfirmation(sessions, sessionId, result, { cancelled = false, own = true, photoUrl = '' } = {}) {
   const target = sessions.find((session) => session.id === sessionId);
   if (!target) return sessions;

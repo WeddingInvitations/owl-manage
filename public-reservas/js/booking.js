@@ -1,7 +1,7 @@
 import { auth, functions } from "./firebase.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-functions.js";
 import { showToast } from "./toast.js";
-import { createScheduleCache, applyBookingConfirmation, hasBookingAccess } from "./schedule-cache.mjs?v=20261126staff2";
+import { createScheduleCache, applyBookingConfirmation, hasBookingAccess, remainingOwnSessions } from "./schedule-cache.mjs?v=20261201remaining1";
 import { saveBookingSelection } from "./booking-selection.mjs?v=20261126multi1";
 
 const views = { pilates: "pilates", barre: "barre" };
@@ -390,8 +390,6 @@ function createClassCard(session, family) {
     cancel.addEventListener("click", () => mutateBooking(session, family, cancel, { cancelled: true }));
     card.append(cancel);
   } else if (session.canBook && !full && !session.past && !isInstructor) {
-    const remaining = Math.max(0, session.monthlyLimit - (session.monthlyUsed || 0));
-    card.append(element("p", "nest-booking-message", `${remaining} sesiones disponibles este mes`));
     const book = element("button", "button button-primary nest-booking-action", "Reservar plaza");
     book.type = "button";
     book.dataset.sessionAction = session.id;
@@ -580,6 +578,7 @@ function renderMobileDay(family, selectedDate, sessions) {
 
 async function refreshFamily(family, { focusSelectedDay = false } = {}) {
   const grid = document.querySelector(`[data-nest-booking-sessions="${family}"]`);
+  const remainingLabel = document.getElementById("bookingRemaining");
   const status = document.querySelector(`[data-nest-booking-status="${family}"]`);
   const label = document.querySelector(`[data-nest-booking-week="${family}"]`);
   const dayRoot = document.querySelector(`[data-nest-day-view="${family}"]`);
@@ -587,6 +586,10 @@ async function refreshFamily(family, { focusSelectedDay = false } = {}) {
   if (!grid || !auth.currentUser) return;
   const currentRequest = ++requestNumber[family];
   if (status) status.textContent = "Cargando horario…";
+  if (activeFamily === family && remainingLabel) {
+    remainingLabel.textContent = "";
+    remainingLabel.classList.add("hidden");
+  }
   const selectedDate = dateFromKey(selectedDateKey[family]);
   const selectedWeekday = selectedDate.getDay() || 7;
   const start = new Date(selectedDate);
@@ -611,6 +614,11 @@ async function refreshFamily(family, { focusSelectedDay = false } = {}) {
     }));
     if (currentRequest !== requestNumber[family]) return;
     const monthSessions = weekSessionsByMonth[Array.from(weekMonthKeys).indexOf(monthKey(selectedDate))];
+    if (activeFamily === family && remainingLabel) {
+      const remaining = remainingOwnSessions(monthSessions);
+      remainingLabel.classList.toggle("hidden", remaining === null);
+      remainingLabel.textContent = remaining === null ? "" : `${remaining} ${remaining === 1 ? "sesión disponible" : "sesiones disponibles"} en ${monthLabel(selectedDate)}`;
+    }
     const sessions = weekSessionsByMonth.flat().map((session) => {
       const past = new Date(session.startTimestamp).getTime() <= Date.now();
       const activeForMonth = hasBookingAccess(session);
@@ -651,6 +659,10 @@ async function refreshFamily(family, { focusSelectedDay = false } = {}) {
     }
   } catch (error) {
     if (currentRequest !== requestNumber[family]) return;
+    if (activeFamily === family && remainingLabel) {
+      remainingLabel.textContent = "";
+      remainingLabel.classList.add("hidden");
+    }
     console.error(`Error loading ${family} reservations:`, error);
     if (status) status.textContent = error.message || "No se pudo cargar el horario.";
     grid.replaceChildren(element("p", "nest-booking-error", error.message || "No se pudo cargar el horario."));
@@ -717,6 +729,11 @@ export async function showBookingFamily(family, { forceRefresh = false } = {}) {
   if (!views[family]) return;
   if (forceRefresh) invalidateMonthCache(family);
   activeFamily = family;
+  const remainingLabel = document.getElementById("bookingRemaining");
+  if (remainingLabel) {
+    remainingLabel.textContent = "";
+    remainingLabel.classList.add("hidden");
+  }
   document.querySelectorAll(".family-tab[data-family]").forEach((button) => {
     const selected = button.dataset.family === family;
     button.classList.toggle("is-active", selected);
