@@ -93,7 +93,7 @@ button { cursor: pointer; }
 .schedule-admin-slot-settings .schedule-admin-days label { font-size:.68rem; }
 .schedule-admin-empty { grid-column:1/-1; padding:1.2rem; border:1px dashed var(--border); border-radius:10px; color:var(--muted); font-size:.82rem; text-align:center; }
 .page-shell { width: min(1200px, calc(100% - 2.5rem)); min-height: calc(100vh - 140px); margin: 0 auto; padding: clamp(2.5rem, 7vw, 6rem) 0; }
-.page-shell:has(> #bookingPanel:not(.hidden)) { padding-top:.75rem; }
+.page-shell:has(> #bookingPanel:not(.hidden)) { padding-top:.5rem; }
 .welcome-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 430px); align-items: center; gap: clamp(2rem, 8vw, 7rem); max-width: 1040px; margin: 0 auto; }
 .eyebrow { color: var(--accent); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.19em; }
 h1, h2, p { margin-top: 0; }
@@ -143,10 +143,10 @@ h1 em { color: var(--accent); font-weight: 500; }
 .pending-icon { display: grid; width: 46px; height: 46px; place-items: center; margin: 0 auto 1.2rem; border: 1px solid var(--accent); border-radius: 50%; color: var(--accent); }
 .pending-panel h1 { font-size: clamp(2rem, 5vw, 3rem); }
 .pending-panel p { margin: 0 auto 1.5rem; color: var(--muted); line-height: 1.7; }
-.booking-intro { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; margin-bottom:1.4rem; }
-.booking-intro-copy { min-width:0; }
-.booking-intro h1 { margin:.7rem 0 0; font-size:clamp(2.5rem,5vw,4rem); }
-.booking-remaining { display:grid; flex:0 0 auto; gap:.15rem; min-width:142px; padding:.55rem .8rem; border:1px solid var(--border); border-radius:11px; background:var(--surface); box-shadow:0 5px 16px rgba(73,62,47,.06); color:var(--accent-strong); text-align:right; }
+.booking-intro { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:.2rem 1rem; margin-bottom:.85rem; }
+.booking-intro > .eyebrow { grid-column:1; grid-row:1; align-self:center; min-width:0; overflow-wrap:anywhere; }
+.booking-intro h1 { grid-column:1; grid-row:2; margin:.2rem 0 0; font-size:clamp(2.5rem,5vw,4rem); }
+.booking-remaining { display:grid; grid-column:2; grid-row:1 / span 2; gap:.15rem; min-width:142px; padding:.55rem .8rem; border:1px solid var(--border); border-radius:11px; background:var(--surface); box-shadow:0 5px 16px rgba(73,62,47,.06); color:var(--accent-strong); text-align:right; }
 .booking-remaining strong { font-size:.9rem; font-weight:700; line-height:1.25; }
 .booking-remaining small { color:var(--muted); font-size:.67rem; text-transform:capitalize; }
 .booking-athlete-dialog { width: min(560px, calc(100% - 1.25rem)); max-height: 85vh; max-height: 85dvh; padding: 1.1rem; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); }
@@ -209,8 +209,9 @@ h1 em { color: var(--accent); font-weight: 500; }
   .welcome-panel { grid-template-columns: 1fr; gap: 2rem; }
   .welcome-copy h1 { font-size: clamp(2.65rem, 13vw, 4rem); }
   .welcome-points { grid-template-columns: 1fr; gap: 0.7rem; margin-top: 1.4rem; }
-  .booking-intro { align-items:stretch; flex-direction:column; gap:.65rem; margin-bottom:1.3rem; }
-  .booking-remaining { align-self:flex-end; order:-1; }
+  .booking-intro { gap:.3rem .6rem; margin-bottom:.85rem; }
+  .booking-intro h1 { grid-column:1 / -1; margin:0; font-size:clamp(2.1rem,9vw,3rem); }
+  .booking-remaining { grid-row:1; }
   .family-tabs { width: 100%; }
   .family-tab { flex: 1; padding-inline: 0.5rem; }
   .site-footer { padding-inline: 1rem; }

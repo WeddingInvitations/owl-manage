@@ -14,10 +14,12 @@ test('monthly remaining count sits in the top-right under the bar, with no capac
   assert.match(intro, /<h1>Reserva tu <em>clase\.<\/em><\/h1>[\s\S]*?id="bookingRemaining"/);
   assert.doesNotMatch(intro, /Reserva tu plaza en el horario semanal/);
   assert.doesNotMatch(intro, /Aforo indicado en cada clase|capacity-note/);
-  assert.match(css, /\.page-shell:has\(> #bookingPanel:not\(\.hidden\)\) \{ padding-top:\.75rem; \}/);
-  assert.match(css, /\.booking-intro \{ display:flex; align-items:flex-start/);
-  assert.match(css, /\.booking-remaining \{ align-self:flex-end; order:-1; \}/);
-  assert.match(css, /\.booking-remaining \{ display:grid/);
+  assert.match(css, /\.page-shell:has\(> #bookingPanel:not\(\.hidden\)\) \{ padding-top:\.5rem; \}/);
+  assert.match(css, /\.booking-intro \{ display:grid; grid-template-columns:minmax\(0,1fr\) auto/);
+  assert.match(css, /\.booking-intro > \.eyebrow \{ grid-column:1; grid-row:1/);
+  assert.match(css, /\.booking-remaining \{ display:grid; grid-column:2; grid-row:1 \/ span 2/);
+  assert.match(css, /\.booking-remaining \{ grid-row:1; \}/);
+  assert.doesNotMatch(css, /\.booking-remaining \{ align-self:flex-end; order:-1; \}/);
   const classCard = booking.split('function createClassCard(')[1].split('function renderMiniMonth(')[0];
   assert.doesNotMatch(classCard, /sesiones disponibles|remainingOwnSessions|monthlyLimit/);
   assert.match(booking, /remainingOwnSessions\(monthSessions\)/);
