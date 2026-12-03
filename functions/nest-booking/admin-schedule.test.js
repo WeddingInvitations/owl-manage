@@ -74,6 +74,7 @@ function setup(role = 'OWNER', entries = {}, { now, beforeTransaction } = {}) {
     exports: exported,
     require(name) {
       if (name === './monthly-repeat') return require('./monthly-repeat');
+      if (name === './holidays') return require('./holidays');
       if (name === 'firebase-functions') {
         const https = { onCall: (handler) => handler, HttpsError };
         return { https, runWith: (options) => { assert.equal(options.invoker, 'public'); return { https }; } };
@@ -232,6 +233,114 @@ function studentEntries(count) {
   return entries;
 }
 const bookingInput = { family: 'pilates', dateKey: futureMonday, slotId: slot.id, startTime: slot.startTime };
+
+test('holiday list matches the existing Owl Manage calendar across years', () => {
+  const { holidayName, holidaysInRange } = require('./holidays');
+  const calendar = fs.readFileSync(path.join(__dirname, '../../public/js/data.js'), 'utf8');
+  const source = calendar.match(/export function getHolidaysForYear\(year\) \{[\s\S]*?\n\}/)[0].replace('export ', '');
+  for (const year of [2026, 2027, 2099]) {
+    const expected = vm.runInNewContext(`${source}; getHolidaysForYear(${year})`, { Date });
+    const actual = holidaysInRange(`${year}-01-01`, `${year}-12-31`);
+    assert.equal(actual.length, expected.length);
+    for (const holiday of expected) {
+      assert.equal(holidayName(holiday.date), holiday.name);
+      assert.ok(actual.some((item) => item.date === holiday.date && item.name === holiday.name));
+    }
+    assert.equal(holidayName(`${year}-12-09`), null);
+  }
+  assert.deepEqual(holidaysInRange('2026-12-24', '2027-01-07').map((item) => item.date),
+    ['2026-12-25', '2027-01-01', '2027-01-06']);
+});
+
+for (const role of ['ADMIN', 'OWNER', 'RECEPTION', 'COACH', 'TEAM_LEADER', 'NEST_STUDENT']) {
+  for (const family of ['pilates', 'barre']) {
+    test(`${role} cannot book any existing calendar holiday in ${family}, with no writes`, async () => {
+      const entries = studentEntries(1);
+      entries['users/user0'].nestFamilies = [family];
+      entries['athlete_pilates_months/month0'] = { athleteId: 'athlete0', month: '2026-12',
+        paid: true, tariff: family === 'pilates' ? 'Reformer 4' : 'Barre 4' };
+      const { handlers, records } = setup(role, entries, { now: '2025-12-01T10:00:00Z' });
+      const before = JSON.stringify([...records]);
+      for (const holiday of require('./holidays').holidaysInRange('2026-01-01', '2026-12-31')) {
+        await assert.rejects(handlers.bookNestClass({ ...bookingInput, family, dateKey: holiday.date,
+          ...(role === 'NEST_STUDENT' ? {} : { athleteId: 'athlete0' }) }, role === 'NEST_STUDENT' ? studentContext : context),
+        (error) => error.code === 'failed-precondition' && /festivos/.test(error.message));
+      }
+      assert.equal(JSON.stringify([...records]), before);
+    });
+  }
+}
+
+test('schedule includes holidays without slots and disables student and staff holiday bookings', async () => {
+  for (const family of ['pilates', 'barre']) {
+    const entries = studentEntries(1);
+    entries[`nest_calendar/${family}__booking-slots`] = { slots: [{ ...slot, daysOfWeek: [2] }] };
+    entries['users/user0'].nestFamilies = [family];
+    entries['athlete_pilates_months/month0'] = { athleteId: 'athlete0', month: '2026-12', paid: true,
+      tariff: family === 'pilates' ? 'Reformer 4' : 'Barre 4' };
+    const { handlers } = setup('OWNER', entries, { now: '2026-12-01T10:00:00Z' });
+    for (const caller of [context, studentContext]) {
+      const result = await handlers.getNestBookingSchedule({ family, startDate: '2026-12-01', endDate: '2026-12-31' }, caller);
+      assert.deepEqual(Array.from(result.holidays, (holiday) => holiday.date), ['2026-12-06', '2026-12-08', '2026-12-25']);
+      const holiday = result.sessions.find((session) => session.dateKey === '2026-12-08');
+      assert.equal(holiday.isHoliday, true);
+      assert.equal(holiday.holidayName, 'Inmaculada Concepción');
+      assert.equal(holiday.canBook, false);
+      assert.equal(holiday.canBookForOthers, false);
+      const normal = result.sessions.find((session) => session.dateKey === '2026-12-15');
+      assert.equal(normal.isHoliday, false);
+      assert.equal(caller === context ? normal.canBookForOthers : normal.canBook, true);
+      assert.equal(result.sessions.some((session) => session.dateKey === '2026-12-25'), false);
+    }
+    entries[`nest_calendar/${family}__booking-slots`].slots = [];
+    const empty = await handlers.getNestBookingSchedule({ family, startDate: '2026-12-25', endDate: '2026-12-25' }, context);
+    assert.equal(empty.sessions.length, 0);
+    assert.equal(empty.holidays[0].name, 'Navidad');
+  }
+});
+
+test('automatic repetition and explicit monthly copy skip holidays without consuming quota', async () => {
+  const entries = studentEntries(1);
+  entries[configKey].slots = [{ ...slot, daysOfWeek: [2] }];
+  entries['athlete_pilates_months/month0'] = { athleteId: 'athlete0', month: '2026-12', paid: false, tariff: 'Reformer 4' };
+  const { handlers, records } = setup('OWNER', entries, { now: '2026-11-26T10:00:00Z' });
+  const input = { ...bookingInput, dateKey: '2026-12-01', athleteId: 'athlete0' };
+  const booked = await handlers.bookNestClass(input, context);
+  assert.deepEqual(Array.from(booked.repeated, (item) => item.status), ['SKIPPED', 'BOOKED', 'BOOKED', 'BOOKED']);
+  assert.equal(booked.repeated[0].dateKey, '2026-12-08');
+  assert.equal(booked.repeated[0].reason, 'HOLIDAY');
+  assert.equal(records.has(`nest_bookings/pilates__2026-12-08__${slot.id}__athlete0`), false);
+  assert.equal(records.has(`nest_class_sessions/pilates__2026-12-08__${slot.id}`), false);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 4);
+  const copy = await handlers.copyNestMonthBookings({ family: 'pilates', sourceMonday: '2026-11-30', month: '2026-12' }, context);
+  assert.equal(copy.results[0].repeated[0].reason, 'HOLIDAY');
+  assert.equal(copy.results[0].repeated.filter((item) => item.status === 'BOOKED').length, 0);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 4);
+});
+
+test('existing holiday reservations stay visible and staff can remove them individually', async () => {
+  const entries = studentEntries(2);
+  entries[configKey].slots = [{ ...slot, daysOfWeek: [2] }];
+  const id = `pilates__2026-12-08__${slot.id}`;
+  for (let index = 0; index < 2; index += 1) {
+    entries[`nest_bookings/${id}__athlete${index}`] = { sessionId: id, family: 'pilates', dateKey: '2026-12-08',
+      slotId: slot.id, startTime: '18:00', athleteId: `athlete${index}`, status: 'BOOKED' };
+    entries[`nest_monthly_usage/athlete${index}__pilates__2026-12`] = { bookedCount: 1 };
+    entries[`athlete_pilates_months/month${index}`].month = '2026-12';
+  }
+  entries[`nest_class_sessions/${id}`] = { reservedCount: 2 };
+  const { handlers, records } = setup('OWNER', entries, { now: '2026-12-03T10:00:00Z' });
+  const schedule = await handlers.getNestBookingSchedule({ family: 'pilates', startDate: '2026-12-08', endDate: '2026-12-08' }, studentContext);
+  assert.equal(schedule.sessions[0].isBooked, true);
+  assert.equal(schedule.sessions[0].canCancel, true);
+  assert.equal(schedule.sessions[0].canBook, false);
+  await handlers.cancelNestBooking({ ...bookingInput, dateKey: '2026-12-08', athleteId: 'athlete0' }, context);
+  assert.equal(records.get(`nest_bookings/${id}__athlete0`).status, 'CANCELLED');
+  assert.equal(records.get(`nest_bookings/${id}__athlete1`).status, 'BOOKED');
+  assert.equal(records.get(`nest_class_sessions/${id}`).reservedCount, 1);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 0);
+  assert.equal(records.get(configKey).slots.length, 1);
+});
 
 for (const role of ['ADMIN', 'OWNER', 'RECEPTION', 'COACH', 'TEAM_LEADER', 'admin', 'owner', 'reception', 'coach', 'team leader']) {
   test(`${role} can search students and reserve by ID without an email`, async () => {

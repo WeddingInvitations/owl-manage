@@ -15,6 +15,9 @@
 .booking-content .nest-booking-session.is-booked { border-color:color-mix(in srgb,var(--success) 55%,var(--border)); border-left-color:var(--success); background:color-mix(in srgb,var(--success) 9%,var(--surface)); }
 .booking-content .nest-booking-session.is-full { border-color:var(--border); border-left-color:var(--muted-2); background:color-mix(in srgb,var(--surface-raised) 65%,var(--surface)); }
 .booking-content .nest-booking-session.is-past { border-left-color:var(--muted-2); }
+.booking-content .nest-booking-session.is-holiday { border-color:color-mix(in srgb,var(--danger,#b4232d) 35%,var(--border)); border-left-color:var(--danger,#b4232d); background:color-mix(in srgb,var(--danger,#b4232d) 5%,var(--surface)); }
+.nest-holiday-notice { margin:0 0 .6rem; padding:.5rem .55rem; border-radius:7px; background:color-mix(in srgb,var(--danger,#b4232d) 9%,var(--surface)); color:var(--danger,#b4232d); font-size:.75rem; font-weight:650; line-height:1.4; overflow-wrap:anywhere; }
+.booking-content .nest-booking-day.is-holiday .nest-booking-day-name { color:var(--danger,#b4232d); }
 .booking-content .nest-booking-session-time { color:var(--text); font-size:.94rem; font-weight:750; font-variant-numeric:tabular-nums; }
 .booking-content .nest-booking-capacity { display:flex; flex-direction:column; gap:.3rem; }
 .booking-content .nest-booking-seats { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); justify-items:center; gap:2px; width:100%; }
@@ -80,6 +83,11 @@
   .nest-mini-date:disabled { cursor:default; }
   .nest-mini-date.is-selected { background:var(--accent); color:var(--accent-ink); font-weight:800; }
   .nest-mini-date.is-today:not(.is-selected) { outline:1px solid var(--accent-strong); outline-offset:-2px; }
+  .nest-mini-date.is-holiday { color:var(--danger,#b4232d); border:1px dashed var(--danger,#b4232d); }
+  .nest-mini-date.is-holiday.is-selected { background:var(--surface); font-weight:800; }
+  .nest-week-day.is-holiday { border-style:dashed; border-color:var(--danger,#b4232d); }
+  .nest-week-holiday-label { font-size:.55rem; font-weight:750; }
+  .nest-mini-month-legend.nest-holiday-legend { color:var(--danger,#b4232d); }
   .nest-mini-booking-dot { position:absolute; bottom:2px; left:50%; width:4px; height:4px; border-radius:50%; background:var(--success); transform:translateX(-50%); }
   .nest-mini-date.is-selected .nest-mini-booking-dot { background:currentColor; }
   .nest-mini-month-legend { display:flex; align-items:center; justify-content:center; gap:.35rem; margin:.42rem 0 0; color:var(--muted-2); font-size:.6rem; }

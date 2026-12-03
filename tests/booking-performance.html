@@ -11,6 +11,7 @@ window.testAuth = { currentUser: { uid: 'local-test-user' } };
 window.testFixtures = new Map();
 window.testAdmin = new URLSearchParams(location.search).has('admin');
 window.testUnpaid = new URLSearchParams(location.search).has('unpaid');
+window.testHolidays = new URLSearchParams(location.search).has('holidays');
 window.testBookingErrors = {};
 window.testBookingAttempts = [];
 window.testCall = async (name, data) => {
@@ -19,9 +20,15 @@ window.testCall = async (name, data) => {
     window.testCalls.schedule++;
     await delay();
     const sessions = [];
+    const holidays = window.testHolidays ? [
+      { date: '2026-12-08', name: 'Inmaculada Concepción' },
+      { date: '2026-12-25', name: 'Navidad' },
+      { date: '2027-01-01', name: 'Año Nuevo' },
+    ].filter((holiday) => holiday.date >= data.startDate && holiday.date <= data.endDate) : [];
     for (let date = new Date(data.startDate + 'T12:00:00'); date <= new Date(data.endDate + 'T12:00:00'); date.setDate(date.getDate()+1)) {
       if (date.getDay() === 0 || date.getDay() === 6) continue;
       const dateKey = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+      if (window.testHolidays && dateKey === '2026-12-25') continue; // Holiday without any slots.
       for (const hour of [18, 19]) {
         const id = `${data.family}__${dateKey}__slot-${hour}`;
         const start = new Date(date); start.setHours(hour, 0, 0, 0);
@@ -41,11 +48,17 @@ window.testCall = async (name, data) => {
           session.attendees = [{ id: `${id}__already-booked`, athleteId: 'already-booked', name: 'Alumna con plaza', paymentPending: window.testUnpaid }];
           session.reservedCount = 1;
         }
+        const holiday = holidays.find((item) => item.date === dateKey);
+        if (holiday) {
+          session.isHoliday = true;
+          session.holidayName = holiday.name;
+          // Deliberately leave booking flags true to exercise the UI's defensive guard.
+        }
         sessions.push(window.testFixtures.get(id) || session);
         if (!window.testFixtures.has(id)) window.testFixtures.set(id, session);
       }
     }
-    return { data: { sessions, memberPhotos: {} } };
+    return { data: { sessions, memberPhotos: {}, holidays } };
   }
   if (name === 'getNestBookingAthletes') {
     return { data: { athletes: [

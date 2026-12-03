@@ -52,9 +52,10 @@ export function applyBookingConfirmation(sessions, sessionId, result, { cancelle
     if (own && session.dateKey.slice(0, 7) === month) {
       updated.monthlyUsed = result.monthlyUsed;
       if (result.monthlyLimit) updated.monthlyLimit = result.monthlyLimit;
-      updated.canBook = Boolean(hasBookingAccess(updated) && !updated.past && updated.monthlyUsed < updated.monthlyLimit);
+      updated.canBook = Boolean(!updated.isHoliday && hasBookingAccess(updated) && !updated.past && updated.monthlyUsed < updated.monthlyLimit);
     }
-    if (!hasBookingAccess(updated)) updated.canBook = false;
+    if (updated.isHoliday || !hasBookingAccess(updated)) updated.canBook = false;
+    if (updated.isHoliday) updated.canBookForOthers = false;
     if (session.id !== sessionId) return updated;
     updated.reservedCount = result.reservedCount;
     if (result.capacity) updated.capacity = result.capacity;

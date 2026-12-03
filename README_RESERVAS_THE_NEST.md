@@ -31,6 +31,14 @@ La ficha se asocia a la cuenta por email; la reserva no se autoriza solo por ten
 5. La tarifa mensual establece el máximo de reservas de ese mes: **Reformer/Barre 4, 8 o 12**. Una cancelación hecha al menos **2 horas antes** de empezar libera la plaza y devuelve una sesión al límite mensual.
 6. Si la clase está completa, no se puede reservar. No hay lista de espera en esta primera versión.
 
+### Festivos
+
+- Se muestran los mismos festivos fijos que en el calendario de Owl Manage: Año Nuevo, Reyes, Día del Trabajo, Comunidad de Madrid, San Isidro, Asunción, Fiesta Nacional, Todos los Santos, Constitución, Inmaculada y Navidad. No se añaden festivos móviles ni traslados que no estén en ese calendario.
+- El calendario semanal, el selector de días y el mini calendario mensual señalan **Festivo** y su nombre, aunque ese día no tenga clases programadas.
+- No se admiten nuevas reservas en festivos, ni de alumnas ni del personal. El servidor también rechaza las llamadas directas. La repetición y la copia mensual omiten esas fechas sin consumir bono ni plazas.
+- Las reservas anteriores no se cancelan automáticamente: se conservan visibles y el personal puede usar **Quitar alumna de esta clase** para retirarlas y devolver la sesión al bono. Se mantiene la cancelación habitual de las alumnas.
+- Para activarlo, publicar primero **getNestBookingSchedule**, **bookNestClass** y **copyNestMonthBookings**; después el Hosting **nest-reservas**. El push no publica Functions. No requiere nuevos índices ni cambios de reglas.
+
 ### Pago obligatorio, sin días de gracia
 
 - Para reservar o cancelar, la alumna debe tener la cuota del **mes en curso** de esa disciplina marcada como **pagada en Owl Manage**. El mes se calcula en horario de Madrid.
@@ -54,7 +62,7 @@ Cada persona puede abrir **Mi perfil** y añadir o quitar su foto. La imagen se 
 - Se mantienen los requisitos de aforo y bono, aunque el personal pueda reservar sin pago. Algunas tarifas de 4 u 8 sesiones no cubren todos los días de un mes con cinco semanas. Se confirman las fechas posibles y se muestran los motivos de las restantes. No se modifican tarifas ni pagos.
 - La repetición no duplica plazas ni vuelve a añadir reservas canceladas. Quitar una alumna de una clase concreta sigue afectando solo a esa fecha. Las reservas personales de alumnas no se repiten automáticamente.
 - Para activar la automatización del servidor se despliega **bookNestClass**; **copyNestMonthBookings** permite al personal copiar una semana ya existente. Los avisos y explicación del selector requieren publicar Hosting.
-- Mantenimiento autorizado del 26/11/2026: se copiaron **91 reservas nuevas** desde la semana 30/11–04/12 al resto de diciembre (Pilates y Barre). Otras **21** se dejaron pendientes porque superaban el bono; se confirmó expresamente mantener ese límite. La copia incluyó las fechas programadas festivas: no se excluyen automáticamente festivos.
+- Mantenimiento autorizado del 26/11/2026: se copiaron **91 reservas nuevas** desde la semana 30/11–04/12 al resto de diciembre (Pilates y Barre). Otras **21** se dejaron pendientes porque superaban el bono; se confirmó expresamente mantener ese límite. Esa copia se realizó antes del bloqueo de festivos y pudo incluirlos; la nueva regla los omite en las próximas copias, sin borrar reservas existentes.
 
 - En **Administración**, cada día y hora aparece como una clase individual. Eliminar los lunes a las 19:00 conserva los miércoles a las 19:00, aunque antes compartieran una franja. Pulsa **Guardar cambios** para aplicar el borrado semanal.
 - Si las clases eliminadas tienen reservas futuras, al guardar aparece un aviso con los días y el número de reservas. Solo al aceptar se cancelan esas reservas y se devuelven las sesiones al bono. Rechazar el aviso no guarda ningún cambio. Las reservas de otros días y el historial pasado se conservan; no se permite mover clases con reservas ni reducir su aforo por debajo de las plazas ocupadas.

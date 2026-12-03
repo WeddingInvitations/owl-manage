@@ -1,6 +1,7 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { addDays, firstWeekMonth, remainingDates } = require('./monthly-repeat');
+const { holidayName, holidaysInRange } = require('./holidays');
 
 const db = admin.firestore();
 const CAPACITY = 6;
@@ -754,8 +755,10 @@ exports.getNestBookingSchedule = functions.https.onCall(async (data, context) =>
     const membership = memberships.get(session.month) || null;
     const monthlyUsed = membership ? usageCounts.get(session.month) || 0 : 0;
     const startAt = localTimeToDate(session.dateKey, session.startTime);
+    const holiday = holidayName(session.dateKey);
     return {
       id: session.id, family, dateKey: session.dateKey, slotId: session.slotId,
+      isHoliday: Boolean(holiday), holidayName: holiday,
       startTime: session.startTime,
       endTime: `${String((Number(session.startTime.slice(0, 2)) + 1) % 24).padStart(2, '0')}:00`,
       capacity: session.capacity || (sessionSnap.exists ? Number(sessionSnap.data().capacity || CAPACITY) : CAPACITY),
@@ -770,7 +773,7 @@ exports.getNestBookingSchedule = functions.https.onCall(async (data, context) =>
         (bookingSnap.data().attended === true || bookingSnap.data().attendedAt)),
       attendees: (attendeesBySession.get(session.id) || [])
         .sort((first, second) => first.name.localeCompare(second.name, 'es')),
-      canBook: Boolean(paymentAccess?.allowed && membership && startAt.getTime() > Date.now() && monthlyUsed < membership.monthlyLimit),
+      canBook: Boolean(!holiday && paymentAccess?.allowed && membership && startAt.getTime() > Date.now() && monthlyUsed < membership.monthlyLimit),
       actionsBlocked: Boolean(athlete && !paymentAccess.allowed),
       canCancel: Boolean(paymentAccess?.allowed && bookingSnap?.data()?.status === 'BOOKED' &&
         startAt.getTime() - Date.now() >= CANCELLATION_CUTOFF_HOURS * 60 * 60 * 1000),
@@ -782,14 +785,14 @@ exports.getNestBookingSchedule = functions.https.onCall(async (data, context) =>
       startTimestamp: startAt.toISOString(),
       past: startAt.getTime() <= Date.now(),
       canManageRoster: isStaff || (isInstructor && hasFamily(profile, family)),
-      canBookForOthers: isStaff,
+      canBookForOthers: isStaff && !holiday,
       canRemoveOthers: isStaff && startAt.getTime() > Date.now(),
     };
   });
   const memberPhotos = Object.fromEntries(attendeeUids
     .map((attendeeUid) => [attendeeUid, profileByUid.get(attendeeUid)?.photoUrl || ''])
     .filter(([, photoUrl]) => Boolean(photoUrl)));
-  return { family, sessions, memberPhotos };
+  return { family, sessions, memberPhotos, holidays: holidaysInRange(startDate, endDate) };
 });
 
 // Allow browser preflight at the HTTP layer; requireAuth/requireNestStaff protect the directory.
@@ -820,6 +823,8 @@ async function bookOneNestClass(data, context) {
   if (!validDateKey(dateKey) || typeof slotId !== 'string' || !slotId || slotId.includes('__')) {
     fail('invalid-argument', 'Clase no válida.');
   }
+  const holiday = holidayName(dateKey);
+  if (holiday) fail('failed-precondition', `No se pueden reservar clases en días festivos: ${holiday}.`);
   const [scheduledSlot, profile] = await Promise.all([
     findScheduledSlot(family, dateKey, slotId), getProfile(uid),
   ]);
@@ -942,6 +947,11 @@ async function bookOneNestClass(data, context) {
 async function repeatNestBooking(data, context, month) {
   const results = [];
   for (const dateKey of remainingDates(data.dateKey, month)) {
+    const holiday = holidayName(dateKey);
+    if (holiday) {
+      results.push({ dateKey, status: 'SKIPPED', reason: 'HOLIDAY', holidayName: holiday });
+      continue;
+    }
     const id = sessionId(data.family, dateKey, data.slotId);
     const existing = await db.collection('nest_bookings').doc(`${id}__${data.athleteId}`).get();
     // Never resurrect a reservation intentionally removed by staff or the student.

@@ -1,7 +1,7 @@
 import { auth, functions } from "./firebase.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-functions.js";
 import { showToast } from "./toast.js";
-import { createScheduleCache, applyBookingConfirmation, hasBookingAccess, remainingOwnSessions } from "./schedule-cache.mjs?v=20261201remaining1";
+import { createScheduleCache, applyBookingConfirmation, hasBookingAccess, remainingOwnSessions } from "./schedule-cache.mjs?v=20261203holidays1";
 import { saveBookingSelection } from "./booking-selection.mjs?v=20261126multi1";
 
 const views = { pilates: "pilates", barre: "barre" };
@@ -20,6 +20,8 @@ const selectedDateKey = { pilates: dateKey(normalizeWorkday(dayAtNoon(0))), barr
 const requestNumber = { pilates: 0, barre: 0 };
 const monthScheduleCache = createScheduleCache();
 const pendingActions = new Set();
+// Date-only metadata from the server also covers holidays with no scheduled slots.
+const calendarHolidays = new Map();
 
 function cacheKey(family, month) {
   return `${family}__${auth.currentUser?.uid || "guest"}__${month}`;
@@ -83,6 +85,7 @@ async function getMonthSessions(family, date) {
       startDate: dateKey(start),
       endDate: dateKey(end),
     }).then((result) => {
+      for (const holiday of result.data.holidays || []) calendarHolidays.set(holiday.date, holiday.name);
       const photos = result.data.memberPhotos || {};
       return (result.data.sessions || []).map((session) => ({
         ...session,
@@ -97,6 +100,7 @@ async function getMonthSessions(family, date) {
 }
 
 async function mutateBooking(session, family, button, { cancelled = false, athleteId } = {}) {
+  if (!cancelled && (session.isHoliday || calendarHolidays.has(session.dateKey))) return;
   if (pendingActions.has(session.id)) return;
   const actingUserId = auth.currentUser?.uid;
   const monthCacheKey = cacheKey(family, session.dateKey.slice(0, 7));
@@ -141,6 +145,7 @@ function element(tag, className, text) {
 let athletePicker = null;
 
 async function chooseBookingAthlete(session, family, bookingButton) {
+  if (session.isHoliday || calendarHolidays.has(session.dateKey)) return;
   if (athletePicker?.open || pendingActions.has(session.id)) return;
   const uid = auth.currentUser?.uid;
   const selectedIds = new Set();
@@ -350,16 +355,20 @@ function createSeatAvatar(attendee, index) {
 }
 
 function createClassCard(session, family) {
+  const holiday = session.holidayName || calendarHolidays.get(session.dateKey);
+  const isHoliday = Boolean(session.isHoliday || holiday);
   const card = element("article", "nest-booking-session");
   card.classList.toggle("is-full", session.reservedCount >= session.capacity);
   card.classList.toggle("is-booked", session.isBooked);
   card.classList.toggle("is-past", session.past);
+  card.classList.toggle("is-holiday", isHoliday);
   card.append(element("strong", "nest-booking-session-time", `${session.startTime}–${session.endTime}`));
+  if (isHoliday) card.append(element("p", "nest-holiday-notice", `Festivo${holiday ? ` · ${holiday}` : ""} · No se admiten reservas`));
 
   const capacity = element("div", "nest-booking-capacity");
   const seats = element("div", "nest-booking-seats");
   const attendees = Array.isArray(session.attendees) ? session.attendees : [];
-  for (let index = 0; index < session.capacity; index += 1) {
+  for (let index = 0; index < (isHoliday ? session.reservedCount : session.capacity); index += 1) {
     seats.append(createSeatAvatar(attendees[index] || (index < session.reservedCount ? { name: "Plaza reservada" } : null), index));
   }
   capacity.append(seats, element("span", "nest-booking-capacity-label", `${attendees.length || session.reservedCount}/${session.capacity} plazas ocupadas`));
@@ -389,14 +398,14 @@ function createClassCard(session, family) {
     cancel.disabled = session.canCancel === false || session.past || pendingActions.has(session.id);
     cancel.addEventListener("click", () => mutateBooking(session, family, cancel, { cancelled: true }));
     card.append(cancel);
-  } else if (session.canBook && !full && !session.past && !isInstructor) {
+  } else if (session.canBook && !isHoliday && !full && !session.past && !isInstructor) {
     const book = element("button", "button button-primary nest-booking-action", "Reservar plaza");
     book.type = "button";
     book.dataset.sessionAction = session.id;
     book.disabled = pendingActions.has(session.id);
     book.addEventListener("click", () => mutateBooking(session, family, book));
     card.append(book);
-  } else if (session.canBookForOthers && !full && !session.past) {
+  } else if (session.canBookForOthers && !isHoliday && !full && !session.past) {
     const book = element("button", "button button-primary nest-booking-action", "Reservar para alumna");
     book.type = "button";
     book.dataset.sessionAction = session.id;
@@ -405,6 +414,8 @@ function createClassCard(session, family) {
     card.append(book);
   } else if (session.past) {
     card.append(element("p", "nest-booking-message nest-booking-history-status", "No tenías una reserva para esta clase"));
+  } else if (isHoliday) {
+    // Keep cancellation and roster controls for reservations made before this rule.
   } else if (!session.activeForMonth && !session.canManageRoster) {
     card.append(element("p", "nest-booking-message", "La cuota de este mes debe figurar como pagada en Owl Manage para reservar."));
   } else if (full) {
@@ -509,6 +520,7 @@ function renderMiniMonth(family, sessions, selectedDate) {
     const key = dateKey(date);
     const sameMonth = date.getMonth() === monthDate.getMonth();
     const count = counts.get(key) || 0;
+    const holiday = calendarHolidays.get(key);
     const button = element("button", "nest-mini-date", String(date.getDate()));
     button.type = "button";
     button.dataset.nestSelectDate = key;
@@ -518,7 +530,9 @@ function renderMiniMonth(family, sessions, selectedDate) {
     button.classList.toggle("is-selected", key === dateKey(selectedDate));
     button.classList.toggle("is-today", key === todayKey);
     button.classList.toggle("has-booking", count > 0);
-    button.setAttribute("aria-label", `${date.toLocaleDateString("es-ES")}${count ? `, ${count} reservada(s)` : ""}`);
+    button.classList.toggle("is-holiday", Boolean(holiday));
+    button.setAttribute("aria-label", `${date.toLocaleDateString("es-ES")}${holiday ? `, Festivo: ${holiday}, sin reservas nuevas` : ""}${count ? `, ${count} reservada(s)` : ""}`);
+    if (holiday) button.title = `Festivo · ${holiday}`;
     if (count) button.append(element("i", "nest-mini-booking-dot"));
     grid.append(button);
   }
@@ -538,16 +552,20 @@ function renderWeekDaySelector(family, selectedDate, weekSessions) {
     const date = new Date(monday);
     date.setDate(monday.getDate() + index);
     const key = dateKey(date);
+    const holiday = calendarHolidays.get(key);
     const button = element("button", "nest-week-day");
     button.type = "button";
     button.dataset.nestSelectDate = key;
     button.dataset.nestSelectFamily = family;
     button.classList.toggle("is-selected", key === dateKey(selectedDate));
     button.classList.toggle("is-today", key === dateKey(dayAtNoon(0)));
+    button.classList.toggle("is-holiday", Boolean(holiday));
+    button.setAttribute("aria-label", `${date.toLocaleDateString("es-ES")}${holiday ? `, Festivo: ${holiday}` : ""}`);
     button.append(
       element("span", "nest-week-day-name", weekdayLabel(date)),
       element("strong", "nest-week-day-number", String(date.getDate()))
     );
+    if (holiday) button.append(element("span", "nest-week-holiday-label", "Festivo"));
     if (bookedDates.has(key)) button.append(element("i", "nest-week-booking-dot"));
     root.append(button);
   }
@@ -569,8 +587,10 @@ function renderMobileDay(family, selectedDate, sessions) {
   const cards = root.querySelector("[data-nest-day-classes]");
   if (!cards) return;
   cards.replaceChildren();
+  const holiday = calendarHolidays.get(key);
+  if (holiday) cards.append(element("p", "nest-holiday-notice", `Festivo · ${holiday} · No se admiten reservas`));
   if (!daySessions.length) {
-    cards.append(element("p", "nest-booking-empty-day-detail", "No hay clases programadas para este día."));
+    if (!holiday) cards.append(element("p", "nest-booking-empty-day-detail", "No hay clases programadas para este día."));
     return;
   }
   daySessions.forEach((session) => cards.append(createClassCard(session, family)));
@@ -630,7 +650,10 @@ async function refreshFamily(family, { focusSelectedDay = false } = {}) {
       const activeForMonth = hasBookingAccess(session);
       const actionsBlocked = session.actionsBlocked || Boolean(session.paymentGrace) || Boolean(session.bookingAccessExpiresAt &&
         new Date(session.bookingAccessExpiresAt).getTime() <= Date.now());
-      return { ...session, actionsBlocked, activeForMonth, past, canBook: session.canBook && activeForMonth && !past };
+      const isHoliday = Boolean(session.isHoliday || calendarHolidays.has(session.dateKey));
+      return { ...session, isHoliday, actionsBlocked, activeForMonth, past,
+        canBook: session.canBook && activeForMonth && !past && !isHoliday,
+        canBookForOthers: session.canBookForOthers && !isHoliday };
     });
     renderMiniMonth(family, monthSessions, selectedDate);
     renderWeekDaySelector(family, selectedDate, sessions);
@@ -653,9 +676,12 @@ async function refreshFamily(family, { focusSelectedDay = false } = {}) {
       const heading = element("div", "nest-booking-day-heading");
       heading.append(element("span", "nest-booking-day-name", weekdayLabel(date)), element("strong", "nest-booking-day-number", String(date.getDate())));
       day.append(heading);
+      const holiday = calendarHolidays.get(key);
+      day.classList.toggle("is-holiday", Boolean(holiday));
+      if (holiday) day.append(element("p", "nest-holiday-notice", `Festivo · ${holiday} · No se admiten reservas`));
       const daySessions = sessions.filter((item) => item.dateKey === key).sort((a, b) => a.startTime.localeCompare(b.startTime));
       if (daySessions.length) daySessions.forEach((item) => day.append(createClassCard(item, family)));
-      else day.append(element("p", "nest-booking-empty-day", "Sin clases"));
+      else if (!holiday) day.append(element("p", "nest-booking-empty-day", "Sin clases"));
       days.push(day);
     }
     grid.replaceChildren(...days);
@@ -773,6 +799,7 @@ export async function showBookingFamily(family, { forceRefresh = false } = {}) {
       </div>
       <div class="nest-mini-month-grid" data-mini-month-grid></div>
       <p class="nest-mini-month-legend"><i></i> Tienes una clase reservada</p>
+      <p class="nest-mini-month-legend nest-holiday-legend">Festivo · No se admiten reservas</p>
     </details>
     <div class="nest-mobile-day-view" data-nest-day-view="${family}">
       <h2 data-nest-day-title></h2>

@@ -5,6 +5,7 @@ const { createRequire } = require('node:module');
 const functionsRequire = createRequire(path.resolve(__dirname, '../functions/package.json'));
 const admin = functionsRequire('firebase-admin');
 const { remainingDates } = require('../functions/nest-booking/monthly-repeat');
+const { holidayName } = require('../functions/nest-booking/holidays');
 
 async function main() {
   const args = process.argv.slice(2);
@@ -42,17 +43,19 @@ async function main() {
       doc.data().dateKey >= sourceMonday && doc.data().dateKey <= sourceEnd);
     let existing = 0;
     let pending = 0;
+    let holidays = 0;
     for (const doc of sourceDocs) {
       const booking = doc.data();
       if (booking.bookedBy) sourceActors.set(booking.bookedBy, (sourceActors.get(booking.bookedBy) || 0) + 1);
       for (const dateKey of remainingDates(booking.dateKey, month)) {
+        if (holidayName(dateKey)) { holidays++; continue; }
         const target = await db.collection('nest_bookings')
           .doc(`${family}__${dateKey}__${booking.slotId}__${booking.athleteId}`).get();
         if (target.exists) existing++;
         else pending++;
       }
     }
-    plans.push({ family, sourceCount: sourceDocs.length, existing, pending });
+    plans.push({ family, sourceCount: sourceDocs.length, existing, pending, holidays });
   }
   console.log(JSON.stringify({ plan: plans }));
   console.log(JSON.stringify({ sourceActors: [...sourceActors].map(([uid, count]) => ({ uid, count })) }));
