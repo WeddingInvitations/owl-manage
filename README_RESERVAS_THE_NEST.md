@@ -33,7 +33,7 @@ La ficha se asocia a la cuenta por email; la reserva no se autoriza solo por ten
 
 ### Festivos
 
-- Se muestran los mismos festivos fijos que en el calendario de Owl Manage: Año Nuevo, Reyes, Día del Trabajo, Comunidad de Madrid, San Isidro, Asunción, Fiesta Nacional, Todos los Santos, Constitución, Inmaculada y Navidad. No se añaden festivos móviles ni traslados que no estén en ese calendario.
+- Se muestran los mismos festivos fijos que en el calendario de Owl Manage: Año Nuevo, Reyes, Día del Trabajo, Comunidad de Madrid, San Isidro, Asunción, Fiesta Nacional, Todos los Santos, Constitución, Inmaculada y Navidad. Se incluye también el **7 de diciembre de 2026**, **Día de la Constitución (traslado)**, solo para ese año. En diciembre de 2026 se señalan los días **6, 7, 8 y 25**; el 6 cae en domingo y no aparece en la vista laboral. No se añaden otros festivos móviles ni traslados que no estén en ese calendario.
 - El calendario semanal, el selector de días y el mini calendario mensual señalan **Festivo** y su nombre, aunque ese día no tenga clases programadas.
 - No se admiten nuevas reservas en festivos, ni de alumnas ni del personal. El servidor también rechaza las llamadas directas. La repetición y la copia mensual omiten esas fechas sin consumir bono ni plazas.
 - Las reservas anteriores no se cancelan automáticamente: se conservan visibles y el personal puede usar **Quitar alumna de esta clase** para retirarlas y devolver la sesión al bono. Se mantiene la cancelación habitual de las alumnas.

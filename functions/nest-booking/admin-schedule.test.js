@@ -248,6 +248,9 @@ test('holiday list matches the existing Owl Manage calendar across years', () =>
     }
     assert.equal(holidayName(`${year}-12-09`), null);
   }
+  assert.equal(holidayName('2026-12-07'), 'Día de la Constitución (traslado)');
+  assert.equal(holidayName('2027-12-07'), null);
+  assert.equal(holidayName('2099-12-07'), null);
   assert.deepEqual(holidaysInRange('2026-12-24', '2027-01-07').map((item) => item.date),
     ['2026-12-25', '2027-01-01', '2027-01-06']);
 });
@@ -281,7 +284,7 @@ test('schedule includes holidays without slots and disables student and staff ho
     const { handlers } = setup('OWNER', entries, { now: '2026-12-01T10:00:00Z' });
     for (const caller of [context, studentContext]) {
       const result = await handlers.getNestBookingSchedule({ family, startDate: '2026-12-01', endDate: '2026-12-31' }, caller);
-      assert.deepEqual(Array.from(result.holidays, (holiday) => holiday.date), ['2026-12-06', '2026-12-08', '2026-12-25']);
+      assert.deepEqual(Array.from(result.holidays, (holiday) => holiday.date), ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-25']);
       const holiday = result.sessions.find((session) => session.dateKey === '2026-12-08');
       assert.equal(holiday.isHoliday, true);
       assert.equal(holiday.holidayName, 'Inmaculada Concepción');
@@ -787,12 +790,14 @@ test('staff first-week booking repeats each matching December weekday without ch
   const result = await handlers.bookNestClass({ ...bookingInput, dateKey: '2026-11-30', athleteId: 'athlete0' }, context);
   assert.equal(result.repeatMonth, '2026-12');
   assert.deepEqual(Array.from(result.repeated, (item) => item.dateKey), ['2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28']);
-  assert.ok(result.repeated.every((item) => item.status === 'BOOKED'));
+  assert.deepEqual(Array.from(result.repeated, (item) => item.status), ['SKIPPED', 'BOOKED', 'BOOKED', 'BOOKED']);
+  assert.equal(result.repeated[0].reason, 'HOLIDAY');
+  assert.equal(records.has(`nest_bookings/pilates__2026-12-07__${slot.id}__athlete0`), false);
   assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-11').bookedCount, 1);
-  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 4);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 3);
   const copied = await handlers.copyNestMonthBookings({ family: 'pilates', sourceMonday: '2026-11-30', month: '2026-12' }, context);
   assert.equal(copied.results[0].repeated.filter((item) => item.status === 'BOOKED').length, 0);
-  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 4);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 3);
 });
 
 test('monthly copy preserves cancellations, capacity and quota and reports blocked dates', async () => {
@@ -801,12 +806,14 @@ test('monthly copy preserves cancellations, capacity and quota and reports block
   const sourceId = `pilates__2026-11-30__${slot.id}`;
   entries[`nest_bookings/${sourceId}__athlete0`] = { family: 'pilates', dateKey: '2026-11-30',
     slotId: slot.id, startTime: '18:00', athleteId: 'athlete0', status: 'BOOKED' };
-  entries[`nest_class_sessions/pilates__2026-12-07__${slot.id}`] = { reservedCount: 6 };
-  entries[`nest_bookings/pilates__2026-12-14__${slot.id}__athlete0`] = { status: 'CANCELLED' };
+  entries[`nest_class_sessions/pilates__2026-12-14__${slot.id}`] = { reservedCount: 6 };
+  entries[`nest_bookings/pilates__2026-12-21__${slot.id}__athlete0`] = { status: 'CANCELLED' };
   entries['nest_monthly_usage/athlete0__pilates__2026-12'] = { bookedCount: 3 };
   const { handlers, records } = setup('OWNER', entries, { now: '2026-11-26T10:00:00Z' });
   const result = await handlers.copyNestMonthBookings({ family: 'pilates', sourceMonday: '2026-11-30', month: '2026-12' }, context);
-  assert.deepEqual(Array.from(result.results[0].repeated, (item) => item.status), ['FAILED', 'SKIPPED', 'BOOKED', 'FAILED']);
+  assert.deepEqual(Array.from(result.results[0].repeated, (item) => item.status), ['SKIPPED', 'FAILED', 'SKIPPED', 'BOOKED']);
+  assert.equal(result.results[0].repeated[0].reason, 'HOLIDAY');
+  assert.equal(result.results[0].repeated[1].code, 'resource-exhausted');
   assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 4);
 });
 

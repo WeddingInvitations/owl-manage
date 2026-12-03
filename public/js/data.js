@@ -658,6 +658,7 @@ export function getHolidaysForYear(year) {
     { date: `${y}-05-02`, name: "Día de la Comunidad de Madrid" },
     { date: `${y}-05-15`, name: "San Isidro (Madrid)" },
   ];
+  if (y === 2026) list.push({ date: "2026-12-07", name: "Día de la Constitución (traslado)" });
   return list;
 }
 

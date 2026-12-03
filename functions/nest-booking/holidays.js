@@ -1,4 +1,4 @@
-// Same fixed-date holidays displayed by Owl Manage's getHolidaysForYear.
+// Same fixed-date holidays and year-specific additions as Owl Manage's getHolidaysForYear.
 // This is the existing calendar, not a complete official calendar of movable holidays.
 const FIXED_HOLIDAYS = [
   ['01-01', 'Año Nuevo'],
@@ -13,13 +13,18 @@ const FIXED_HOLIDAYS = [
   ['05-02', 'Día de la Comunidad de Madrid'],
   ['05-15', 'San Isidro (Madrid)'],
 ];
+// Explicit year-specific transfer; do not treat December 7 as an annual holiday.
+const EXTRA_HOLIDAYS = [
+  { date: '2026-12-07', name: 'Día de la Constitución (traslado)' },
+];
 
 function holidayName(dateKey) {
-  return FIXED_HOLIDAYS.find(([day]) => day === dateKey.slice(5))?.[1] || null;
+  return EXTRA_HOLIDAYS.find((holiday) => holiday.date === dateKey)?.name ||
+    FIXED_HOLIDAYS.find(([day]) => day === dateKey.slice(5))?.[1] || null;
 }
 
 function holidaysInRange(startDate, endDate) {
-  const holidays = [];
+  const holidays = EXTRA_HOLIDAYS.filter((holiday) => holiday.date >= startDate && holiday.date <= endDate);
   for (let year = Number(startDate.slice(0, 4)); year <= Number(endDate.slice(0, 4)); year += 1) {
     for (const [day, name] of FIXED_HOLIDAYS) {
       const date = `${String(year).padStart(4, '0')}-${day}`;
