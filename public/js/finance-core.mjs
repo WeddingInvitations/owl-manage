@@ -89,6 +89,8 @@ export const BUILTIN_RULES = [
   { category: "Traspaso entre cuentas", sign: 0, keywords: ["traspaso", "entre cuentas", "cuenta propia", "mismo titular"] },
   { category: "Recibos devueltos", sign: -1, keywords: ["devolucion recibo", "recibo devuelto", "devolucion adeudo", "impagado"] },
   { category: "Devoluciones y reembolsos", sign: 1, keywords: ["devolucion", "reembolso", "abono compra", "anulacion"] },
+  // CaixaBank liquida el TPV como "ON <nº comercio> <ddmm>"
+  { category: "Ingresos TPV", sign: 1, pattern: /^ on \d{6,} /, keywords: [] },
   { category: "Ingresos TPV", sign: 1, keywords: ["tpv", "liquidacion comercio", "abono comercio", "remesa tarjeta", "sumup", "stripe", "redsys", "liq. tarj", "liquidacion tarjeta"] },
   { category: "Bizum recibido", sign: 1, keywords: ["bizum"] },
   { category: "Ingreso efectivo", sign: 1, keywords: ["ingreso efectivo", "ingreso en efectivo", "deposito efectivo", "ingreso cajero", "ingreso en cajero"] },
@@ -104,7 +106,7 @@ export const BUILTIN_RULES = [
   { category: "Telecom y software", sign: -1, keywords: ["movistar", "vodafone", "orange", "digi ", "fibra", "internet", "telefon", "wodbuster", "google", "firebase", "apple", "microsoft", "adobe", "software", "suscripcion", "dominio", "hosting", "spotify"] },
   { category: "Seguros", sign: -1, keywords: ["seguro", "mapfre", "allianz", "axa", "mutua", "zurich", "generali", "sanitas", "ocaso"] },
   { category: "Préstamos y leasing", sign: -1, keywords: ["prestamo", "leasing", "renting", "amortizacion", "cuota credito"] },
-  { category: "Comisiones bancarias", sign: -1, keywords: ["comision", "mantenimiento cuenta", "gastos bancarios", "intereses deudores", "cuota tarjeta"] },
+  { category: "Comisiones bancarias", sign: -1, keywords: ["comision", "mantenimiento cuenta", "gastos bancarios", "intereses deudores", "cuota tarjeta", "cuota t.", "c.negocio", "planamycommerce", "tarifa plana", "mycommerce"] },
   { category: "Material y equipamiento", sign: -1, keywords: ["rogue", "eleiko", "material", "equipamiento", "decathlon", "amazon", "discos", "kettlebell", "colchoneta"] },
   { category: "Compras tienda / caja", sign: -1, keywords: ["proveedor", "bebidas", "suplementos", "mercancia", "makro"] },
   { category: "Limpieza y mantenimiento", sign: -1, keywords: ["limpieza", "mantenimiento", "reparacion", "fontaner", "electricista", "ferreteria", "leroy"] },
@@ -116,6 +118,7 @@ function ruleMatches(rule, text, amount) {
   const sign = Number(rule.sign) || 0;
   if (sign === 1 && !(amount > 0)) return false;
   if (sign === -1 && !(amount < 0)) return false;
+  if (rule.pattern && rule.pattern.test(text)) return true;
   const keywords = rule.keywords || [rule.keyword];
   return keywords.some((k) => {
     const key = normalizeText(k);
@@ -431,7 +434,8 @@ export function planImport(existing, incoming) {
 
 export function parseAmount(value) {
   if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
-  let s = String(value ?? "").replace(/[€\s ]/g, "").trim();
+  // Quita la moneda en cualquier forma (€, EUR, "135,00EUR" de CaixaBank…), espacios y el "+".
+  let s = String(value ?? "").replace(/[€$£\s\u00a0]/g, "").replace(/^(EUR|USD|GBP)|(EUR|USD|GBP)$/gi, "").replace(/^\+/, "").trim();
   if (!s) return NaN;
   let negative = false;
   if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1); }

@@ -164,3 +164,12 @@ test('stable ids keep identical same-day movements apart', () => {
   assert.deepEqual(ids, withStableIds([{ ...a }, { ...a }]).map((m) => m.id));
   assert.notEqual(ids[0], ids[1]);
 });
+
+test('CaixaBank CSV: importes con "EUR" pegado y "+", TPV "ON <comercio>" y comisiones', () => {
+  const csv = 'Concepto;Fecha;Importe;Saldo\nON 363887993 1012;11/12/2026;+135,00EUR;3560,30EUR\nC.NEGOCIO 2017;02/12/2026;-15,00EUR;957,05EUR\nT.PlanaMyCommerce;02/12/2026;-36,00EUR;972,05EUR\n';
+  const movs = finalizeParsed(parseStatementMatrix(parseCsv(csv)));
+  assert.deepEqual(movs.map((m) => [m.date, m.amount, m.balance]), [['2026-12-02', -36, 972.05], ['2026-12-02', -15, 957.05], ['2026-12-11', 135, 3560.3]]);
+  assert.deepEqual(enrich(movs).map((m) => m.category), ['Comisiones bancarias', 'Comisiones bancarias', 'Ingresos TPV']);
+  assert.equal(parseAmount('EUR 1.234,56'), 1234.56);
+  assert.equal(categorize('ON LINE COMPRA', 50), 'Otros ingresos');
+});
