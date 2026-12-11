@@ -10,7 +10,7 @@ const extractFunction = name => {
   assert.ok(match, `${name} exists`);
   return match[0];
 };
-const helpers = ['calculateDiscountFromReason', 'updateRowPricePreview', 'setStatusBadge',
+const helpers = ['readSingleClassesQuantity', 'calculateDiscountFromReason', 'updateRowPricePreview', 'setStatusBadge',
   'updatePendingSaveButtons', 'markDirtyRow', 'saveSingleClassesRow'].map(extractFunction).join('\n');
 const plans = source.slice(source.indexOf('const singleClassesTariffPlans = ['),
   source.indexOf('// Tarifas específicas para Pilates'));
@@ -21,7 +21,7 @@ assert.match(handlers, /singleClassesSaveAllBtn\.addEventListener\("click"/);
 
 function setup() {
   const fields = Object.fromEntries([
-    ['tariff', 'Clase Crossfit'], ['paid', 'NO'], ['discount-reason', ''],
+    ['tariff', 'Clase Crossfit'], ['quantity', '1'], ['paid', 'NO'], ['discount-reason', ''],
     ['payment-method', 'Tarjeta'], ['price', '15.00'], ['discount-display', '0%'], ['final-price', '15.00'],
   ].map(([role, value]) => [`singleclasses-${role}`, { value, textContent: value }]));
   const classes = new Set();
@@ -158,4 +158,38 @@ test('Multidisciplina previews and saves a 10% discount on Clases Sueltas', asyn
   assert.equal(harness.writes[0][2].discountReason, 'Multidisciplina');
   assert.equal(harness.writes[0][2].discount, 10);
   assert.equal(harness.writes[0][2].price, 13.5);
+});
+test('the same single class can be counted several times in one month', async () => {
+  const harness = setup();
+  harness.change('quantity', '3');
+  assert.equal(harness.fields['singleclasses-price'].textContent, '15.00');
+  assert.equal(harness.fields['singleclasses-final-price'].textContent, '45.00');
+  assert.equal(harness.button.textContent, 'Guardar cambios (1)');
+  await harness.clickHandlers.click();
+  const payment = harness.writes[0][2];
+  assert.equal(payment.quantity, 3);
+  assert.equal(payment.basePrice, 15);
+  assert.equal(payment.price, 45);
+  assert.equal(payment.finalPrice, 45);
+});
+
+test('quantity combines with the discount and never drops below one', async () => {
+  const harness = setup();
+  harness.change('quantity', '2');
+  harness.change('discount-reason', 'Familiar');
+  assert.equal(harness.fields['singleclasses-final-price'].textContent, '27.00');
+  harness.change('quantity', '0');
+  assert.equal(harness.fields['singleclasses-final-price'].textContent, '13.50');
+  await harness.clickHandlers.click();
+  assert.equal(harness.writes[0][2].quantity, 1);
+});
+
+test('registration form adds to the existing count for the same class and month', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<input id="singleClassesQuantity" type="number" min="1"/);
+  const submit = source.slice(source.indexOf('on(ui.singleClassesForm, "submit"'),
+    source.indexOf('on(ui.singleClassesTariff, "change"'));
+  assert.match(submit, /current\?\.tariff === tariff/);
+  assert.match(submit, /readSingleClassesQuantity\(current\.quantity\) \+ addedQuantity/);
+  assert.match(submit, /finalPrice = basePrice \* quantity \*/);
 });
