@@ -9,7 +9,7 @@ import {
   CATEGORIES, enrich, monthlySeries, monthBreakdown, recurringExpenses, qualityReport, planImport,
   counterpartyKey, lastMonths, shiftMonth, parseCsv, parseStatementMatrix, isNorma43,
   parseNorma43, finalizeParsed, normalizeText,
-} from "./finance-core.mjs?v=20261211banco1";
+} from "./finance-core.mjs?v=20261211caixa1";
 
 const $ = (id) => document.getElementById(id);
 const eur = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" });
