@@ -3,6 +3,7 @@ let employeePaymentsListenersInitialized = false;
 // Sistema de lazy loading para vistas
 const viewsInitialized = {
   summaryView: false,
+  financeView: false,
   athletesView: false,
   acroView: false,
   acroKidsView: false,
@@ -170,6 +171,7 @@ import {
 } from "./data.js?v=20261114summary1";
 
 import { createUserWithRole } from "./admin.js";
+import { initializeFinance, refresh as refreshFinance } from "./finance.js?v=20261211finanzas1";
 
 // Exponer Firebase globalmente para debugging
 initializeNewAthleteModal();
@@ -4509,6 +4511,11 @@ async function initializeViewIfNeeded(viewId) {
       viewsInitialized.classesView = true;
       break;
       
+    case "financeView":
+      await initializeFinance();
+      viewsInitialized.financeView = true;
+      break;
+
     case "cajaView":
       await initializeCaja();
       viewsInitialized.cajaView = true;

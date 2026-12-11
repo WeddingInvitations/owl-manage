@@ -846,6 +846,7 @@ export function updateMenuVisibility(currentUi, role, profile = {}) {
   // Vistas específicas que solo puede ver OWNER dentro de Contabilidad
   const ownerOnlyViews = [
     "summaryView",
+    "financeView",
     "monthlyDetailView",
     "paymentsView", 
     "expensesView",
@@ -880,6 +881,7 @@ export function updateMenuVisibility(currentUi, role, profile = {}) {
     const viewToSection = {
       // Contabilidad
       "summaryView": "contabilidad",
+      "financeView": "contabilidad",
       "monthlyDetailView": "contabilidad",
       "paymentsView": "contabilidad",
       "expensesView": "contabilidad",
@@ -933,7 +935,7 @@ export function updateMenuVisibility(currentUi, role, profile = {}) {
   // Mobile shortcuts must obey the same section/role restrictions as desktop.
   // Nested booking families are handled separately below, as before.
   const mobileViewSections = {
-    summaryView: "contabilidad", monthlyDetailView: "contabilidad",
+    summaryView: "contabilidad", monthlyDetailView: "contabilidad", financeView: "contabilidad",
     paymentsView: "contabilidad", expensesView: "contabilidad",
     cajaView: "contabilidad", inventoryView: "contabilidad",
     ordersView: "contabilidad", employeePaymentsView: "contabilidad",

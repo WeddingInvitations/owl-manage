@@ -65,6 +65,11 @@ service cloud.firestore {
       allow create, update, delete: if isOwner() || isReception();
     }
 
+    // Movimientos bancarios importados del extracto: solo el propietario.
+    match /bank_movements/{docId} {
+      allow read, create, update, delete: if isOwner();
+    }
+
     match /expenses/{docId} {
       allow read: if isStaff();
       allow create, update, delete: if isOwner();

@@ -23,6 +23,7 @@
     <!-- FullCalendar CDN -->
     <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet" />
     <!-- Capa visual OWL: no altera los estilos de visibilidad ni la lógica de las vistas. -->
+    <link rel="stylesheet" href="css/finance.css?v=20261211finanzas1" />
     <link rel="stylesheet" href="css/owl-brand.css?v=20261114g" />
   </head>
   <body>
@@ -75,6 +76,12 @@
                 <path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"/>
               </svg>
               Resumen
+            </button>
+            <button class="menu-btn" data-view="financeView">
+              <svg width="16" height="16" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3 3a1 1 0 011 1v11h12a1 1 0 110 2H3a1 1 0 01-1-1V4a1 1 0 011-1zm13.7 3.3a1 1 0 010 1.4l-4 4a1 1 0 01-1.4 0L9 9.4l-2.3 2.3a1 1 0 01-1.4-1.4l3-3a1 1 0 011.4 0L12 9.6l3.3-3.3a1 1 0 011.4 0z"/>
+              </svg>
+              Finanzas
             </button>
             <button class="menu-btn" data-view="paymentsView">
               <svg width="16" height="16" fill="currentColor" viewBox="0 0 20 20">
@@ -299,6 +306,59 @@
                 <tbody id="monthlySummaryBody"></tbody>
               </table>
             </div>
+          </div>
+        </section>
+
+        <section id="financeView" class="view hidden">
+          <div class="dashboard-intro">
+            <div>
+              <p class="brand-eyebrow">OWL · FINANZAS</p>
+              <h2><span id="financeMonthTitle">Finanzas</span><span class="brand-dot" aria-hidden="true">.</span></h2>
+              <p class="muted">Cobros y gastos de OwlManage en vivo, conciliados con el extracto del banco.</p>
+            </div>
+            <div class="finance-controls">
+              <select id="financeMonthSelect" aria-label="Mes"></select>
+              <button id="financeRefreshBtn" class="btn ghost small" type="button">Actualizar</button>
+              <button id="financeImportBtn" class="btn small" type="button">Importar extracto</button>
+              <input id="financeImportFile" type="file" accept=".xlsx,.xls,.ods,.csv,.txt,.n43,.aeb,.q43" hidden />
+            </div>
+          </div>
+          <p id="financeImportStatus" class="muted small finance-import-status"></p>
+
+          <div id="financeKpis" class="finance-kpis"></div>
+
+          <div class="card">
+            <div class="detail-header">
+              <h3>Ingresos vs gastos · 12 meses</h3>
+              <div class="finance-legend">
+                <span><i class="finance-swatch finance-bar-income"></i>Ingresos</span>
+                <span><i class="finance-swatch finance-bar-expense"></i>Gastos</span>
+              </div>
+            </div>
+            <div id="financeTrend" class="finance-trend"></div>
+            <p class="muted small">Pulsa un mes para verlo en detalle.</p>
+            <details><summary>Ver como tabla</summary><div id="financeTrendTable" class="table-responsive"></div></details>
+          </div>
+
+          <div class="finance-grid-3">
+            <div class="card"><h3>Ingresos por programa</h3><div id="financeByProgram"></div></div>
+            <div class="card"><h3>Ingresos por método de pago</h3><div id="financeByMethod"></div></div>
+            <div class="card">
+              <h3>Gastos por categoría</h3>
+              <label class="finance-check"><input id="financeIncludeEmployees" type="checkbox" /> Incluir pagos a empleados</label>
+              <div id="financeByCategory"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Cuotas pendientes de cobro</h3>
+            <div id="financePending"></div>
+          </div>
+
+          <div class="card">
+            <h3>Conciliación con el banco</h3>
+            <div id="financeReconcile"></div>
+            <div id="financeBankList"></div>
           </div>
         </section>
 
@@ -3624,6 +3684,7 @@
         </div>
         <div class="stack" style="margin-top: 16px;">
           <button class="btn ghost" data-view="profileView" data-close-more>👤 Mi perfil</button>
+          <button class="btn ghost" data-view="financeView" data-close-more>📈 Finanzas</button>
           <button class="btn ghost" data-view="cajaView" data-close-more>💵 Caja</button>
           <button class="btn ghost" data-view="inventoryView" data-close-more>📦 Inventario</button>
           <button class="btn ghost" data-view="ordersView" data-close-more>🛒 Pedidos</button>
@@ -3677,7 +3738,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <!-- FullCalendar CDN -->
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
-    <script type="module" src="js/main.js?v=20261201multidisciplina1" defer></script>
+    <script type="module" src="js/main.js?v=20261211finanzas1" defer></script>
     
     <!-- Script de debugging simplificado -->
     <script>
