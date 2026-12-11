@@ -87,6 +87,8 @@ export function categoryType(name, amount) {
 // sign: 1 = solo entradas, -1 = solo salidas, 0 = ambas. El orden es la prioridad.
 export const BUILTIN_RULES = [
   { category: "Traspaso entre cuentas", sign: 0, keywords: ["traspaso", "entre cuentas", "cuenta propia", "mismo titular"] },
+  // CaixaBank: "Caja" a secas = traspaso a otra cuenta propia (confirmado por el owner)
+  { category: "Traspaso entre cuentas", sign: 0, pattern: /^ ?caja ?$/, keywords: [] },
   { category: "Recibos devueltos", sign: -1, keywords: ["devolucion recibo", "recibo devuelto", "devolucion adeudo", "impagado"] },
   { category: "Devoluciones y reembolsos", sign: 1, keywords: ["devolucion", "reembolso", "abono compra", "anulacion"] },
   // CaixaBank liquida el TPV como "ON <nº comercio> <ddmm>"
