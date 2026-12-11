@@ -6,14 +6,21 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
-test('push pipeline preserves App Engine and deploys only reservations Hosting in parallel', async () => {
+test('push pipeline preserves App Engine and deploys reservations Hosting in parallel', async () => {
   const config = await readFile(new URL('../cloudbuild.yaml', import.meta.url), 'utf8');
   assert.match(config, /args: \["app", "deploy", "app.yaml", "--quiet"\]/);
   assert.match(config, /id: deploy-nest-reservas[\s\S]*?entrypoint: bash[\s\S]*?args: \["scripts\/deploy-firebase.sh", "hosting:nest-reservas"\][\s\S]*?waitFor: \["-"\]/);
-  assert.equal((config.match(/waitFor: \["-"\]/g) || []).length, 2);
+  assert.equal((config.match(/waitFor: \["-"\]/g) || []).length, 4);
   assert.match(config, /id: verify-nest-reservas[\s\S]*?args: \["scripts\/verify-hosting.mjs", "nest-reservas"\][\s\S]*?waitFor: \["deploy-nest-reservas"\]/);
   assert.match(config, /name: node:22-bookworm/);
-  assert.doesNotMatch(config, /FIREBASE_TOKEN|functions:|firestore:|hosting:owlmanage/);
+  assert.doesNotMatch(config, /FIREBASE_TOKEN|hosting:owlmanage/);
+});
+
+test('push pipeline deploys Firestore rules/indexes and Functions only with config from Secret Manager', async () => {
+  const config = await readFile(new URL('../cloudbuild.yaml', import.meta.url), 'utf8');
+  assert.match(config, /id: deploy-firestore[\s\S]*?args: \["scripts\/deploy-firebase.sh", "firestore:rules,firestore:indexes"\]/);
+  assert.match(config, /id: fetch-functions-env[\s\S]*?gcloud secrets versions access latest --secret=owl-functions-env[\s\S]*?> functions\/\.env/);
+  assert.match(config, /id: deploy-functions[\s\S]*?if \[ ! -s functions\/\.env \][\s\S]*?exit 0[\s\S]*?npm ci --prefix functions[\s\S]*?deploy-firebase.sh functions[\s\S]*?waitFor: \["fetch-functions-env"\]/);
 });
 
 test('Firebase deployment uses the explicit project, pinned CLI and success checks', async () => {

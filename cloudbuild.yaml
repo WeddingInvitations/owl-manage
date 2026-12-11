@@ -18,6 +18,46 @@ steps:
     waitFor: ["deploy-nest-reservas"]
     env: ["BUILD_ID=$BUILD_ID"]
 
+  # Reglas e índices de Firestore: sin secretos, se despliegan siempre.
+  - name: node:22-bookworm
+    id: deploy-firestore
+    entrypoint: bash
+    args: ["scripts/deploy-firebase.sh", "firestore:rules,firestore:indexes"]
+    waitFor: ["-"]
+
+  # Cloud Functions: su configuración (.env con claves de Gemini, Drive, etc.)
+  # no está en git. Se lee del secreto "owl-functions-env" de Secret Manager.
+  # Si el secreto no existe, NO se despliegan las funciones (para no publicarlas
+  # sin configuración) y el resto del build sigue adelante.
+  - name: gcr.io/cloud-builders/gcloud
+    id: fetch-functions-env
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if gcloud secrets versions access latest --secret=owl-functions-env --project=owl-manage > functions/.env 2>/tmp/secret.err; then
+          echo "Configuración de functions cargada desde Secret Manager."
+        else
+          rm -f functions/.env
+          echo "AVISO: no se pudo leer el secreto owl-functions-env; se omite el despliegue de functions."
+          cat /tmp/secret.err
+        fi
+    waitFor: ["-"]
+
+  - name: node:22-bookworm
+    id: deploy-functions
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if [ ! -s functions/.env ]; then
+          echo "AVISO: functions/.env no disponible; functions NO desplegadas."
+          exit 0
+        fi
+        npm ci --prefix functions --omit=dev
+        bash scripts/deploy-firebase.sh functions
+    waitFor: ["fetch-functions-env"]
+
 timeout: "1200s"
 options:
   logging: CLOUD_LOGGING_ONLY
