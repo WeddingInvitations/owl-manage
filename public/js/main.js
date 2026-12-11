@@ -171,7 +171,7 @@ import {
 } from "./data.js?v=20261114summary1";
 
 import { createUserWithRole } from "./admin.js";
-import { initializeFinance } from "./finance.js?v=20261211caixa1";
+import { initializeFinance } from "./finance.js?v=20261211caixa2";
 
 // Exponer Firebase globalmente para debugging
 initializeNewAthleteModal();

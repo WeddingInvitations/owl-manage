@@ -173,3 +173,9 @@ test('CaixaBank CSV: importes con "EUR" pegado y "+", TPV "ON <comercio>" y comi
   assert.equal(parseAmount('EUR 1.234,56'), 1234.56);
   assert.equal(categorize('ON LINE COMPRA', 50), 'Otros ingresos');
 });
+
+test("CaixaBank: 'Caja' a secas es traspaso entre cuentas propias", () => {
+  assert.equal(categorize("Caja", -1200, []), "Traspaso entre cuentas");
+  assert.equal(categorize("CAJA", 500, []), "Traspaso entre cuentas");
+  assert.notEqual(categorize("Caja rural pago", -30, []), "Traspaso entre cuentas");
+});
