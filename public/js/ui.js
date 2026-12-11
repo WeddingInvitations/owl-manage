@@ -266,6 +266,7 @@ export const ui = {
   singleClassesNameList: $("singleClassesNameList"),
   singleClassesPaymentMonth: $("singleClassesPaymentMonth"),
   singleClassesTariff: $("singleClassesTariff"),
+  singleClassesQuantity: $("singleClassesQuantity"),
   singleClassesPrice: $("singleClassesPrice"),
   singleClassesDiscount: $("singleClassesDiscount"),
   singleClassesDiscountReason: $("singleClassesDiscountReason"),

@@ -3475,7 +3475,8 @@ function setSingleClassesPriceFromTariff() {
 function calculateSingleClassesFinalPrice() {
   const basePrice = parseFloat(ui.singleClassesPrice?.value || "0");
   const discount = parseFloat(ui.singleClassesDiscount?.value || "0");
-  const finalPrice = basePrice * (1 - discount / 100);
+  const quantity = readSingleClassesQuantity(ui.singleClassesQuantity?.value);
+  const finalPrice = basePrice * quantity * (1 - discount / 100);
   if (ui.singleClassesFinalPrice) ui.singleClassesFinalPrice.value = finalPrice.toFixed(2);
 }
 
@@ -3592,8 +3593,10 @@ async function refreshSingleClassesMonthly() {
     let isPaymentMonth = false;
     let lastUpdate = null;
     let paymentMethod = "Efectivo";
+    let quantity = 1;
     if (am) {
       tariff = am.tariff || "";
+      quantity = readSingleClassesQuantity(am.quantity);
       paid = am.paid === true || am.paid === "SI";
       discount = am.discount || 0;
       discountReason = am.discountReason || "";
@@ -3614,6 +3617,7 @@ async function refreshSingleClassesMonthly() {
       isPaymentMonth,
       lastUpdate,
       paymentMethod,
+      quantity,
     });
   }
 
@@ -3697,9 +3701,15 @@ function filterAndRenderSingleClassesList() {
         </div>
       </td>
       <td>
-        <select data-role="singleclasses-tariff" data-id="${e.athlete.id}" style="max-width: 180px;">
-          ${tariffOptionsHtml}
-        </select>
+        <div class="singleclasses-tariff-cell">
+          <select data-role="singleclasses-tariff" data-id="${e.athlete.id}" style="max-width: 180px;">
+            ${tariffOptionsHtml}
+          </select>
+          <label class="singleclasses-quantity" title="Veces que contrata esta clase este mes">
+            <span aria-hidden="true">×</span>
+            <input data-role="singleclasses-quantity" data-id="${e.athlete.id}" type="number" min="1" step="1" inputmode="numeric" value="${e.quantity || 1}" aria-label="Veces este mes" />
+          </label>
+        </div>
       </td>
       <td><span data-role="singleclasses-price" data-id="${e.athlete.id}">${(e.basePrice ?? e.price).toFixed(2)}</span> €</td>
       <td>
@@ -4658,6 +4668,12 @@ function calculateDiscountFromReason(reason) {
   return 0;
 }
 
+// Veces que se contrata la misma clase suelta en el mes (mínimo 1).
+function readSingleClassesQuantity(value) {
+  const quantity = Math.floor(Number(value));
+  return Number.isFinite(quantity) && quantity >= 1 ? quantity : 1;
+}
+
 // Vista previa con las mismas tarifas y descuentos usados al guardar la fila.
 function updateRowPricePreview(row, prefix, plans, defaultTariff) {
   if (!row) return;
@@ -4668,7 +4684,8 @@ function updateRowPricePreview(row, prefix, plans, defaultTariff) {
 
   const discount = calculateDiscountFromReason(reasonSelect?.value || "Ninguno");
   const basePrice = Number(plan.priceTotal);
-  const finalPrice = basePrice * (1 - discount / 100);
+  const quantity = readSingleClassesQuantity(row.querySelector(`[data-role="${prefix}quantity"]`)?.value);
+  const finalPrice = basePrice * quantity * (1 - discount / 100);
   const priceElement = row.querySelector(`[data-role="${prefix}price"]`);
   const discountElement = row.querySelector(`[data-role="${prefix}discount-display"]`);
   const finalPriceElement = row.querySelector(`[data-role="${prefix}final-price"]`);
@@ -5037,6 +5054,7 @@ async function saveSingleClassesRow(row) {
   const paidSelect = row?.querySelector("[data-role='singleclasses-paid']");
   const discountReasonInput = row?.querySelector("[data-role='singleclasses-discount-reason']");
   const paymentMethodSelect = row?.querySelector("[data-role='singleclasses-payment-method']");
+  const quantityInput = row?.querySelector("[data-role='singleclasses-quantity']");
 
   if (!athleteId || !tariffSelect || !paidSelect) {
     throw new Error("Fila inválida");
@@ -5049,7 +5067,8 @@ async function saveSingleClassesRow(row) {
   const newPaymentMethod = paymentMethodSelect ? paymentMethodSelect.value : "Efectivo";
   const plan = singleClassesTariffPlanMap.get(newTariff) || singleClassesTariffPlanMap.get("Clase Crossfit");
   const basePrice = plan.priceTotal;
-  const newPrice = basePrice * (1 - newDiscount / 100);
+  const quantity = readSingleClassesQuantity(quantityInput?.value);
+  const newPrice = basePrice * quantity * (1 - newDiscount / 100);
   const monthKey = selectedSingleClassesListMonth || selectedSingleClassesMonth;
   const duration = plan.durationMonths || 1;
 
@@ -5061,6 +5080,7 @@ async function saveSingleClassesRow(row) {
       {
         name: athleteName,
         tariff: newTariff,
+        quantity,
         price: newPrice,
         basePrice,
         discount: newDiscount,
@@ -5395,11 +5415,14 @@ if (ui.pilatesSaveAllBtn) {
 if (ui.singleClassesList) {
   ui.singleClassesList.addEventListener("change", (event) => {
     const target = event.target;
-    if (!target.matches("[data-role='singleclasses-tariff'], [data-role='singleclasses-discount-reason'], [data-role='singleclasses-paid'], [data-role='singleclasses-payment-method']")) {
+    if (!target.matches("[data-role='singleclasses-tariff'], [data-role='singleclasses-quantity'], [data-role='singleclasses-discount-reason'], [data-role='singleclasses-paid'], [data-role='singleclasses-payment-method']")) {
       return;
     }
     const row = target.closest("tr");
-    if (target.matches("[data-role='singleclasses-tariff'], [data-role='singleclasses-discount-reason']")) {
+    if (target.matches("[data-role='singleclasses-quantity']")) {
+      target.value = String(readSingleClassesQuantity(target.value));
+    }
+    if (target.matches("[data-role='singleclasses-tariff'], [data-role='singleclasses-quantity'], [data-role='singleclasses-discount-reason']")) {
       updateRowPricePreview(row, "singleclasses-", singleClassesTariffPlanMap, "Clase Crossfit");
     }
     markDirtyRow(row);
@@ -8301,10 +8324,25 @@ on(ui.singleClassesForm, "submit", async (event) => {
   const basePrice = plan.priceTotal;
   const discountReason = ui.singleClassesDiscountReason.value;
   let discount = parseFloat(ui.singleClassesDiscount.value) || 0;
-  const finalPrice = parseFloat(ui.singleClassesFinalPrice.value) || basePrice;
   const paid = ui.singleClassesPaid.value === "SI";
   const paymentMethod = ui.singleClassesPaymentMethod?.value || "Efectivo";
   const monthKey = ui.singleClassesPaymentMonth.value || selectedSingleClassesPaymentMonth || getMonthKey(new Date());
+  const addedQuantity = readSingleClassesQuantity(ui.singleClassesQuantity?.value);
+
+  // Si ya tiene la misma clase ese mes, se suma al contador en vez de sobrescribirla.
+  let quantity = addedQuantity;
+  if (existing) {
+    const monthRecords = await getSingleClassesAthleteMonthsForMonth(monthKey);
+    const current = monthRecords.find((record) => record.athleteId === athleteId);
+    if (current?.tariff === tariff) {
+      quantity = readSingleClassesQuantity(current.quantity) + addedQuantity;
+    } else if (current?.tariff && !confirm(
+      `${athleteName} ya tiene "${current.tariff}" en este mes. ¿Sustituirla por "${tariff}"?`
+    )) {
+      return;
+    }
+  }
+  const finalPrice = basePrice * quantity * (1 - discount / 100);
 
   if (athleteId) {
     await upsertSingleClassesAthleteMonth(
@@ -8313,6 +8351,7 @@ on(ui.singleClassesForm, "submit", async (event) => {
       {
         name: athleteName,
         tariff,
+        quantity,
         price: discountReason === 'Multidisciplina' ? finalPrice : basePrice,
         basePrice,
         discount,
@@ -8352,6 +8391,10 @@ on(ui.singleClassesDiscountReason, "change", () => {
 });
 
 on(ui.singleClassesDiscount, "input", () => {
+  calculateSingleClassesFinalPrice();
+});
+
+on(ui.singleClassesQuantity, "input", () => {
   calculateSingleClassesFinalPrice();
 });
 
