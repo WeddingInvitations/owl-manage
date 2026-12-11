@@ -70,6 +70,15 @@ service cloud.firestore {
       allow read, create, update, delete: if isOwner();
     }
 
+    // Reglas de categorías e historial de importaciones del banco: solo el propietario.
+    match /bank_rules/{docId} {
+      allow read, create, update, delete: if isOwner();
+    }
+
+    match /bank_imports/{docId} {
+      allow read, create, update, delete: if isOwner();
+    }
+
     match /expenses/{docId} {
       allow read: if isStaff();
       allow create, update, delete: if isOwner();
