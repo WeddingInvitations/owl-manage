@@ -1,9 +1,12 @@
-// Lógica pura del panel de Finanzas: sin Firestore ni DOM, para poder testearla.
-// Importes en euros (Number). Meses en formato "YYYY-MM".
+// Lógica pura del panel de Finanzas, basada SOLO en los extractos del banco.
+// El banco es la única fuente de verdad: no se mezcla con datos de OwlManage,
+// así nada se cuenta dos veces ni se pierde por registrarse en dos sitios.
+// Importes en euros: positivo = entrada, negativo = salida. Meses "YYYY-MM".
 
 // ---------- Utilidades ----------
 
 export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const cents = (n) => Math.round((Number(n) || 0) * 100);
 
 export function monthOf(dateStr) {
   const s = String(dateStr || "");
@@ -22,6 +25,16 @@ export function lastMonths(endMonth, count) {
   return out;
 }
 
+export function addDays(date, days) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function daysBetween(a, b) {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+}
+
 export function normalizeText(value) {
   return String(value ?? "")
     .normalize("NFD")
@@ -31,254 +44,387 @@ export function normalizeText(value) {
     .trim();
 }
 
-// ---------- Ingresos ----------
+// ---------- Categorías ----------
+// type: "ingreso" | "gasto" | "interno". Lo interno (traspasos entre cuentas
+// propias) no cuenta ni como ingreso ni como gasto.
+// Una devolución que entra en una categoría de gasto reduce el gasto, y un
+// recibo devuelto que sale en una categoría de ingreso reduce el ingreso.
 
-// Colecciones mensuales de cuotas y el programa al que pertenecen.
-export const PROGRAM_SOURCES = [
-  { collection: "athlete_months", athletes: "athletes", program: "CrossFit" },
-  { collection: "athlete_acrobacias_months", athletes: "athletes_acrobacias", program: "Acrobacias" },
-  { collection: "athlete_acrokids_months", athletes: "athletes_acrokids", program: "AcroKids" },
-  { collection: "athlete_halterofilia_months", athletes: "athletes_halterofilia", program: "Halterofilia" },
-  { collection: "athlete_telas_months", athletes: "athletes_telas", program: "Telas" },
-  { collection: "athlete_pilates_months", athletes: "athletes_pilates", program: "The Nest" },
-  { collection: "athlete_singleclasses_months", athletes: "athletes_singleclasses", program: "Clases sueltas" },
+export const CATEGORIES = [
+  { name: "Ingresos TPV", type: "ingreso" },
+  { name: "Bizum recibido", type: "ingreso" },
+  { name: "Transferencia recibida", type: "ingreso" },
+  { name: "Cobro recibos socios", type: "ingreso" },
+  { name: "Ingreso efectivo", type: "ingreso" },
+  { name: "Recibos devueltos", type: "ingreso" },
+  { name: "Subvenciones y otros", type: "ingreso" },
+  { name: "Otros ingresos", type: "ingreso" },
+  { name: "Alquiler", type: "gasto" },
+  { name: "Nóminas y personal", type: "gasto" },
+  { name: "Seguridad Social / autónomos", type: "gasto" },
+  { name: "Impuestos", type: "gasto" },
+  { name: "Suministros", type: "gasto" },
+  { name: "Telecom y software", type: "gasto" },
+  { name: "Seguros", type: "gasto" },
+  { name: "Material y equipamiento", type: "gasto" },
+  { name: "Compras tienda / caja", type: "gasto" },
+  { name: "Comisiones bancarias", type: "gasto" },
+  { name: "Préstamos y leasing", type: "gasto" },
+  { name: "Limpieza y mantenimiento", type: "gasto" },
+  { name: "Marketing", type: "gasto" },
+  { name: "Gestoría", type: "gasto" },
+  { name: "Retirada efectivo", type: "gasto" },
+  { name: "Devoluciones y reembolsos", type: "gasto" },
+  { name: "Otros gastos", type: "gasto" },
+  { name: "Traspaso entre cuentas", type: "interno" },
 ];
+const CATEGORY_TYPE = new Map(CATEGORIES.map((c) => [c.name, c.type]));
 
-// Igual que el Resumen: un plan multi-mes solo cuenta en su mes de pago.
-export function countsAsIncome(record) {
-  if (!record || !record.paid) return false;
-  const multi = Number(record.durationMonths) > 1;
-  return multi ? record.isPaymentMonth === true : true;
+export function categoryType(name, amount) {
+  return CATEGORY_TYPE.get(name) || (Number(amount) > 0 ? "ingreso" : "gasto");
 }
 
-export function nestProgram(record) {
-  const tariff = normalizeText(record.tariff || record.tarifa || record.plan || "");
-  if (record.family === "barre" || tariff.includes("barre")) return "The Nest Barre";
-  if (record.family === "pilates" || tariff.includes("reformer")) return "The Nest Pilates";
-  return "The Nest";
-}
-
-export function normalizeMethod(method) {
-  const m = normalizeText(method);
-  if (!m) return "Sin indicar";
-  if (m.includes("efectivo") || m.includes("cash")) return "Efectivo";
-  if (m.includes("tarjeta") || m.includes("tpv") || m.includes("card import")) return "Tarjeta";
-  if (m.includes("bizum")) return "Bizum";
-  if (m.includes("transfer")) return "Transferencia";
-  if (m.includes("domicili") || m.includes("recibo")) return "Domiciliación";
-  return String(method).trim();
-}
-
-/**
- * Construye la lista plana de ingresos.
- * @param {Object} src
- *   programMonths: { [collectionName]: record[] }
- *   payments: payment[] (colección payments: concept, amount, date)
- *   sales: sale[] (colección sales: importe, date, paymentMethod) – solo para repartir "Ventas Caja" por método
- */
-export function buildIncomeRows({ programMonths = {}, payments = [], sales = [] }) {
-  const rows = [];
-  for (const source of PROGRAM_SOURCES) {
-    for (const record of programMonths[source.collection] || []) {
-      if (!countsAsIncome(record)) continue;
-      const amount = Number(record.price);
-      if (!Number.isFinite(amount) || !amount) continue;
-      rows.push({
-        month: record.month || "sin-fecha",
-        program: source.program === "The Nest" ? nestProgram(record) : source.program,
-        method: normalizeMethod(record.paymentMethod),
-        amount: round2(amount),
-        source: source.collection,
-      });
-    }
-  }
-
-  // Ventas de caja: el ingreso mensual vive en payments ("Ventas Caja"), pero el
-  // método de pago está en sales. Repartimos el total del mes según sales.
-  const salesByMonth = new Map();
-  for (const sale of sales) {
-    const month = monthOf(sale.date);
-    const amount = Number(sale.importe ?? 0);
-    if (!Number.isFinite(amount) || !amount) continue;
-    const byMethod = salesByMonth.get(month) || new Map();
-    const method = normalizeMethod(sale.paymentMethod || "Efectivo");
-    byMethod.set(method, (byMethod.get(method) || 0) + amount);
-    salesByMonth.set(month, byMethod);
-  }
-
-  for (const payment of payments) {
-    const amount = Number(payment.amount || 0);
-    if (!Number.isFinite(amount) || !amount) continue;
-    const month = monthOf(payment.date);
-    const isCaja = normalizeText(payment.concept) === "ventas caja";
-    if (isCaja && salesByMonth.has(month)) {
-      const byMethod = salesByMonth.get(month);
-      const salesTotal = [...byMethod.values()].reduce((a, b) => a + b, 0);
-      let assigned = 0;
-      const entries = [...byMethod.entries()];
-      entries.forEach(([method, value], i) => {
-        const part = i === entries.length - 1 ? round2(amount - assigned) : round2((amount * value) / salesTotal);
-        assigned = round2(assigned + part);
-        rows.push({ month, program: "Caja / tienda", method, amount: part, source: "payments" });
-      });
-      continue;
-    }
-    rows.push({
-      month,
-      program: isCaja ? "Caja / tienda" : "Otros ingresos",
-      method: "Sin indicar",
-      amount: round2(amount),
-      concept: payment.concept || "",
-      source: "payments",
-    });
-  }
-  return rows;
-}
-
-// ---------- Gastos ----------
-
-// Reglas de categoría compartidas por gastos de OwlManage y movimientos del banco.
-// Orden = prioridad. Se busca cualquier palabra clave dentro del texto normalizado.
-export const CATEGORY_RULES = [
-  { category: "Ingresos TPV", sign: 1, keywords: ["tpv", "liquidacion comercio", "abono comercio", "remesa tarjeta", "sumup", "stripe", "redsys"] },
+// sign: 1 = solo entradas, -1 = solo salidas, 0 = ambas. El orden es la prioridad.
+export const BUILTIN_RULES = [
+  { category: "Traspaso entre cuentas", sign: 0, keywords: ["traspaso", "entre cuentas", "cuenta propia", "mismo titular"] },
+  { category: "Recibos devueltos", sign: -1, keywords: ["devolucion recibo", "recibo devuelto", "devolucion adeudo", "impagado"] },
+  { category: "Devoluciones y reembolsos", sign: 1, keywords: ["devolucion", "reembolso", "abono compra", "anulacion"] },
+  { category: "Ingresos TPV", sign: 1, keywords: ["tpv", "liquidacion comercio", "abono comercio", "remesa tarjeta", "sumup", "stripe", "redsys", "liq. tarj", "liquidacion tarjeta"] },
   { category: "Bizum recibido", sign: 1, keywords: ["bizum"] },
-  { category: "Ingreso efectivo", sign: 1, keywords: ["ingreso efectivo", "ingreso en efectivo", "deposito efectivo", "ingreso cajero"] },
+  { category: "Ingreso efectivo", sign: 1, keywords: ["ingreso efectivo", "ingreso en efectivo", "deposito efectivo", "ingreso cajero", "ingreso en cajero"] },
+  { category: "Cobro recibos socios", sign: 1, keywords: ["remesa recibos", "abono remesa", "cobro recibos", "sepa cobro", "remesa sepa", "remesa de recibos"] },
+  { category: "Subvenciones y otros", sign: 1, keywords: ["subvencion", "ayuntamiento", "comunidad de madrid", "sepe"] },
   { category: "Transferencia recibida", sign: 1, keywords: ["transferencia", "trf", "transf"] },
-  { category: "Cobro recibos socios", sign: 1, keywords: ["remesa recibos", "adeudo remesa", "cobro recibos", "sepa cobro"] },
-  { category: "Alquiler", keywords: ["alquiler", "arrendamiento", "renta local"] },
-  { category: "Nóminas y personal", keywords: ["nomina", "salario", "sueldo", "pago empleado", "monitor", "coach"] },
-  { category: "Seguridad Social / autónomos", keywords: ["seguridad social", "tgss", "autonomo", " reta ", "cuota autonomos"] },
-  { category: "Impuestos", keywords: ["aeat", "hacienda", "agencia tributaria", " iva ", "irpf", "modelo 303", "modelo 111", "modelo 130", "ibi", "impuesto"] },
-  { category: "Suministros", keywords: [" luz", "endesa", "iberdrola", "naturgy", "repsol luz", "holaluz", "agua", "canal de isabel", " gas ", "electricidad", "energia"] },
-  { category: "Telecom y software", keywords: ["movistar", "vodafone", "orange", "digi", "fibra", "internet", "telefon", "wodbuster", "google", "firebase", "apple", "microsoft", "adobe", "software", "suscripcion", "dominio", "hosting"] },
-  { category: "Seguros", keywords: ["seguro", "mapfre", "allianz", "axa", "mutua", "zurich", "generali"] },
-  { category: "Material y equipamiento", keywords: ["rogue", "eleiko", "material", "equipamiento", "decathlon", "amazon", "discos", "barra", "kettlebell", "colchoneta"] },
-  { category: "Compras tienda / caja", keywords: ["proveedor", "bebidas", "suplementos", "pedido", "mercancia"] },
-  { category: "Comisiones bancarias", keywords: ["comision", "mantenimiento cuenta", "gastos bancarios", "intereses deudores"] },
-  { category: "Limpieza y mantenimiento", keywords: ["limpieza", "mantenimiento", "reparacion", "fontaner", "electricista"] },
-  { category: "Marketing", keywords: ["publicidad", "facebook", "meta ads", "instagram", "marketing", "imprenta", "flyer"] },
-  { category: "Gestoría", keywords: ["gestoria", "asesoria", "notaria", "abogado"] },
+  { category: "Retirada efectivo", sign: -1, keywords: ["reintegro", "retirada", "cajero"] },
+  { category: "Alquiler", sign: -1, keywords: ["alquiler", "arrendamiento", "renta local"] },
+  { category: "Nóminas y personal", sign: -1, keywords: ["nomina", "salario", "sueldo", "pago empleado", "monitor", "coach"] },
+  { category: "Seguridad Social / autónomos", sign: -1, keywords: ["seguridad social", "tgss", "autonomo", " reta ", "cuota autonomos"] },
+  { category: "Impuestos", sign: -1, keywords: ["aeat", "hacienda", "agencia tributaria", " iva ", "irpf", "modelo 303", "modelo 111", "modelo 115", "modelo 130", " ibi ", "impuesto", "tasa municipal"] },
+  { category: "Suministros", sign: -1, keywords: [" luz", "endesa", "iberdrola", "naturgy", "holaluz", "repsol", "agua", "canal de isabel", " gas ", "electricidad", "energia"] },
+  { category: "Telecom y software", sign: -1, keywords: ["movistar", "vodafone", "orange", "digi ", "fibra", "internet", "telefon", "wodbuster", "google", "firebase", "apple", "microsoft", "adobe", "software", "suscripcion", "dominio", "hosting", "spotify"] },
+  { category: "Seguros", sign: -1, keywords: ["seguro", "mapfre", "allianz", "axa", "mutua", "zurich", "generali", "sanitas", "ocaso"] },
+  { category: "Préstamos y leasing", sign: -1, keywords: ["prestamo", "leasing", "renting", "amortizacion", "cuota credito"] },
+  { category: "Comisiones bancarias", sign: -1, keywords: ["comision", "mantenimiento cuenta", "gastos bancarios", "intereses deudores", "cuota tarjeta"] },
+  { category: "Material y equipamiento", sign: -1, keywords: ["rogue", "eleiko", "material", "equipamiento", "decathlon", "amazon", "discos", "kettlebell", "colchoneta"] },
+  { category: "Compras tienda / caja", sign: -1, keywords: ["proveedor", "bebidas", "suplementos", "mercancia", "makro"] },
+  { category: "Limpieza y mantenimiento", sign: -1, keywords: ["limpieza", "mantenimiento", "reparacion", "fontaner", "electricista", "ferreteria", "leroy"] },
+  { category: "Marketing", sign: -1, keywords: ["publicidad", "facebk", "facebook", "meta ads", "instagram", "marketing", "imprenta", "flyer"] },
+  { category: "Gestoría", sign: -1, keywords: ["gestoria", "asesoria", "notaria", "abogado"] },
 ];
 
-export function categorize(text, amount = -1) {
-  const t = ` ${normalizeText(text)} `;
-  const isCredit = Number(amount) > 0;
-  for (const rule of CATEGORY_RULES) {
-    const ruleIsCredit = rule.sign === 1;
-    if (ruleIsCredit !== isCredit) continue;
-    if (rule.keywords.some((k) => t.includes(k))) return rule.category;
-  }
-  return isCredit ? "Otros ingresos" : "Otros gastos";
+function ruleMatches(rule, text, amount) {
+  const sign = Number(rule.sign) || 0;
+  if (sign === 1 && !(amount > 0)) return false;
+  if (sign === -1 && !(amount < 0)) return false;
+  const keywords = rule.keywords || [rule.keyword];
+  return keywords.some((k) => {
+    const key = normalizeText(k);
+    // Las claves con espacios a los lados se respetan (palabra completa).
+    const raw = String(k);
+    const padded = `${raw.startsWith(" ") ? " " : ""}${key}${raw.endsWith(" ") ? " " : ""}`;
+    return key && text.includes(padded);
+  });
 }
 
-export function buildExpenseRows({ expenses = [], employeePayments = [], includeEmployeePayments = false }) {
-  const rows = expenses
-    .map((e) => ({
-      month: monthOf(e.date),
-      date: e.date || "",
-      concept: e.concept || "",
-      amount: round2(e.amount),
-      category: e.category || categorize(e.concept, -1),
-      source: "expenses",
-      id: e.id,
-    }))
-    .filter((r) => r.amount);
-  if (includeEmployeePayments) {
-    for (const p of employeePayments) {
-      const amount = round2(p.amount);
-      if (!amount) continue;
-      rows.push({
-        month: monthOf(p.date), date: p.date || "", concept: `Pago a ${p.name || "empleado"}`,
-        amount, category: "Nóminas y personal", source: "employee_payments", id: p.id,
-      });
-    }
-  }
-  return rows;
+/** Categoría automática: primero las reglas del usuario, luego las de serie. */
+export function categorize(description, amount, userRules = []) {
+  const text = ` ${normalizeText(description)} `;
+  const sortedUser = [...userRules].sort((a, b) => normalizeText(b.keyword).length - normalizeText(a.keyword).length);
+  for (const rule of sortedUser) if (ruleMatches(rule, text, amount)) return rule.category;
+  for (const rule of BUILTIN_RULES) if (ruleMatches(rule, text, amount)) return rule.category;
+  return amount > 0 ? "Otros ingresos" : "Otros gastos";
 }
 
-// ---------- Agregados ----------
+/** Añade month, category (manual > reglas) y type a cada movimiento. */
+export function enrich(movements, userRules = []) {
+  return movements.map((m) => {
+    const category = m.categoryManual && m.category ? m.category : categorize(m.description, m.amount, userRules);
+    return { ...m, month: monthOf(m.date), category, type: categoryType(category, m.amount) };
+  });
+}
 
-function sumBy(rows, keyFn) {
+// ---------- Resultado mensual ----------
+
+export function monthTotals(rows) {
+  let income = 0;
+  let expenses = 0;
+  let internal = 0;
+  for (const m of rows) {
+    if (m.type === "ingreso") income += m.amount;
+    else if (m.type === "gasto") expenses -= m.amount;
+    else internal += m.amount;
+  }
+  return { income: round2(income), expenses: round2(expenses), result: round2(income - expenses), internal: round2(internal) };
+}
+
+export function monthlySeries(enriched, months) {
+  const byMonth = new Map();
+  for (const m of enriched) {
+    const list = byMonth.get(m.month) || [];
+    list.push(m);
+    byMonth.set(m.month, list);
+  }
+  const balances = monthEndBalances(enriched);
+  return months.map((month) => ({ month, ...monthTotals(byMonth.get(month) || []), endBalance: balances.get(month) ?? null, count: (byMonth.get(month) || []).length }));
+}
+
+function sumBy(rows, keyFn, valueFn) {
   const map = new Map();
   for (const r of rows) {
-    const key = keyFn(r);
-    map.set(key, round2((map.get(key) || 0) + r.amount));
+    const k = keyFn(r);
+    map.set(k, round2((map.get(k) || 0) + valueFn(r)));
   }
   return map;
 }
 
-export function sortedEntries(map) {
-  return [...map.entries()].sort((a, b) => b[1] - a[1]);
-}
-
-export function monthlySeries(incomeRows, expenseRows, months) {
-  const inc = sumBy(incomeRows, (r) => r.month);
-  const exp = sumBy(expenseRows, (r) => r.month);
-  return months.map((month) => {
-    const income = inc.get(month) || 0;
-    const expenses = exp.get(month) || 0;
-    return { month, income, expenses, result: round2(income - expenses) };
-  });
-}
-
-export function monthBreakdown(incomeRows, expenseRows, month) {
-  const inc = incomeRows.filter((r) => r.month === month);
-  const exp = expenseRows.filter((r) => r.month === month);
+/** Desglose de un mes con la media de los 3 meses anteriores para comparar. */
+export function monthBreakdown(enriched, month) {
+  const prevMonths = [1, 2, 3].map((i) => shiftMonth(month, -i));
+  const rows = enriched.filter((m) => m.month === month);
+  const prev = enriched.filter((m) => prevMonths.includes(m.month));
+  const monthsWithData = new Set(prev.map((m) => m.month)).size || 1;
+  const build = (type, sign) => {
+    const cur = sumBy(rows.filter((m) => m.type === type), (m) => m.category, (m) => sign * m.amount);
+    const old = sumBy(prev.filter((m) => m.type === type), (m) => m.category, (m) => sign * m.amount);
+    const names = new Set([...cur.keys(), ...old.keys()]);
+    return [...names]
+      .map((name) => ({ name, value: cur.get(name) || 0, avg3: round2((old.get(name) || 0) / monthsWithData) }))
+      .filter((x) => x.value || x.avg3)
+      .sort((a, b) => b.value - a.value || b.avg3 - a.avg3);
+  };
   return {
-    byProgram: sortedEntries(sumBy(inc, (r) => r.program)),
-    byMethod: sortedEntries(sumBy(inc, (r) => r.method)),
-    byCategory: sortedEntries(sumBy(exp, (r) => r.category)),
-    income: round2(inc.reduce((a, r) => a + r.amount, 0)),
-    expenses: round2(exp.reduce((a, r) => a + r.amount, 0)),
+    ...monthTotals(rows),
+    incomeByChannel: build("ingreso", 1),
+    expensesByCategory: build("gasto", -1),
+    hasPrevData: prev.length > 0,
+    uncategorized: round2(rows.filter((m) => m.category === "Otros gastos" || m.category === "Otros ingresos").reduce((a, m) => a + Math.abs(m.amount), 0)),
   };
 }
 
-// ---------- Cuotas pendientes ----------
+// ---------- Saldo ----------
 
-function coveredByMultiMonth(history, month) {
-  // ¿Algún pago multi-mes anterior cubre este mes?
-  return history.some((r) => {
-    const d = Number(r.durationMonths) || 1;
-    if (!r.paid || d <= 1 || r.isPaymentMonth !== true || !r.month) return false;
-    const end = shiftMonth(r.month, d - 1);
-    return r.month <= month && month <= end;
-  });
+function groupByDay(movements) {
+  const days = new Map();
+  for (const m of movements) {
+    const list = days.get(m.date) || [];
+    list.push(m);
+    days.set(m.date, list);
+  }
+  return [...days.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 /**
- * Atletas con cuota pendiente en `month`.
- * - "unpaid": tienen registro del mes marcado como no pagado.
- * - "missing": pagaron el mes anterior y aún no tienen registro este mes
- *   (pendiente de registrar o posible baja).
+ * Saldo al cierre de cada día, sin depender del orden de los movimientos dentro
+ * del día: el saldo final es el que, restando lo movido ese día, da un saldo de
+ * apertura coherente con algún movimiento del propio día.
  */
-export function pendingFees({ programMonths = {}, athletesByCollection = {}, month }) {
-  const prev = shiftMonth(month, -1);
+export function dayEndBalances(movements) {
   const out = [];
-  for (const source of PROGRAM_SOURCES) {
-    if (source.program === "Clases sueltas") continue; // no son cuotas recurrentes
-    const records = programMonths[source.collection] || [];
-    const names = new Map((athletesByCollection[source.athletes] || []).map((a) => [a.id, a.name || a.nombre || ""]));
-    const byAthlete = new Map();
-    for (const r of records) {
-      if (!r.athleteId) continue;
-      const list = byAthlete.get(r.athleteId) || [];
-      list.push(r);
-      byAthlete.set(r.athleteId, list);
+  for (const [date, list] of groupByDay(movements)) {
+    const withBalance = list.filter((m) => Number.isFinite(m.balance) && m.balance !== null);
+    if (!withBalance.length) continue;
+    const daySum = cents(list.reduce((a, m) => a + m.amount, 0));
+    const candidates = withBalance.filter((b) => {
+      const open = cents(b.balance) - daySum;
+      return withBalance.some((m) => open + cents(m.amount) === cents(m.balance));
+    });
+    const pickLast = (arr) => arr.slice().sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)).at(-1);
+    const end = pickLast(candidates.length ? candidates : withBalance);
+    out.push({ date, balance: end.balance, daySum: round2(daySum / 100), complete: withBalance.length === list.length, consistent: candidates.length > 0 });
+  }
+  return out;
+}
+
+export function monthEndBalances(movements) {
+  const map = new Map();
+  for (const d of dayEndBalances(movements)) map.set(monthOf(d.date), d.balance);
+  return map;
+}
+
+// ---------- Gastos fijos ----------
+
+const STOPWORDS = new Set(("recibo adeudo cargo pago compra tarjeta transferencia trf transf sepa ref referencia de del a en la el los las sl s.l sa s.a slu " +
+  "bizum recibido enviado mandato cuota n no num fecha con por emitida realizada favor ordenante beneficiario cta cuenta es eur concepto " +
+  "domiciliacion domiciliado recib adeud com mes factura fra cliente contrato").split(" "));
+
+/** Clave de contraparte: el concepto sin números ni palabras genéricas. */
+export function counterpartyKey(description) {
+  const tokens = normalizeText(description)
+    .replace(/[^a-z\s]/g, " ")
+    .split(" ")
+    .filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+  return tokens.slice(0, 3).join(" ") || normalizeText(description).slice(0, 24);
+}
+
+/**
+ * Gastos que se repiten: misma contraparte en al menos 3 de los últimos 6 meses,
+ * en 2 de los 3 últimos, con importe mensual parecido (variación < 30 %).
+ */
+export function recurringExpenses(enriched, endMonth) {
+  const window = lastMonths(endMonth, 6);
+  const recent = new Set(window.slice(-3));
+  const groups = new Map();
+  for (const m of enriched) {
+    if (m.type !== "gasto" || m.amount >= 0 || !window.includes(m.month)) continue;
+    const key = counterpartyKey(m.description);
+    const g = groups.get(key) || { key, byMonth: new Map(), items: [] };
+    g.byMonth.set(m.month, round2((g.byMonth.get(m.month) || 0) - m.amount));
+    g.items.push(m);
+    groups.set(key, g);
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    const months = [...g.byMonth.keys()];
+    const inRecent = months.filter((mm) => recent.has(mm)).length;
+    if (months.length < 3 || inRecent < 2) continue;
+    const values = [...g.byMonth.values()];
+    const avg = values.reduce((a, b) => a + b, 0) / values.length;
+    const sd = Math.sqrt(values.reduce((a, b) => a + (b - avg) ** 2, 0) / values.length);
+    if (avg <= 0 || sd / avg > 0.3) continue;
+    const last = g.items.slice().sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+    const categories = sumBy(g.items, (m) => m.category, () => 1);
+    out.push({
+      key: g.key,
+      label: last.description,
+      category: [...categories.entries()].sort((a, b) => b[1] - a[1])[0][0],
+      avg: round2(avg),
+      months: months.length,
+      lastDate: last.date,
+      lastAmount: round2(-last.amount),
+      inSelectedMonth: g.byMonth.has(endMonth),
+    });
+  }
+  return out.sort((a, b) => b.avg - a.avg);
+}
+
+// ---------- Control de calidad ----------
+
+/**
+ * Revisa la integridad de los extractos importados:
+ * - balanceBreaks: el saldo de un día no es el del anterior más lo movido → falta o sobra algún movimiento.
+ * - gaps: huecos entre periodos importados (>3 días) y si el saldo confirma que no hubo movimientos.
+ * - duplicates: mismo día e importe procedente de archivos distintos.
+ * - stale: días desde el último movimiento.
+ */
+export function qualityReport(movements, { today = new Date().toISOString().slice(0, 10), imports = [] } = {}) {
+  const sorted = movements.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const report = { balanceBreaks: [], gaps: [], duplicates: [], stale: null, withoutBalance: 0, first: sorted[0]?.date || null, last: sorted.at(-1)?.date || null };
+  if (!sorted.length) return report;
+  report.withoutBalance = sorted.filter((m) => !Number.isFinite(m.balance) || m.balance === null).length;
+
+  // 1) Cadena de saldos día a día
+  const days = dayEndBalances(sorted);
+  const byDate = new Map(groupByDay(sorted));
+  for (let i = 1; i < days.length; i += 1) {
+    const prev = days[i - 1];
+    const cur = days[i];
+    // suma de los días intermedios sin saldo (si los hay) + el día actual
+    let moved = 0;
+    for (const [date, list] of byDate) {
+      if (date > prev.date && date <= cur.date) moved += cents(list.reduce((a, m) => a + m.amount, 0));
     }
-    for (const [athleteId, history] of byAthlete) {
-      if (coveredByMultiMonth(history, month)) continue;
-      const current = history.find((r) => r.month === month);
-      const previous = history.find((r) => r.month === prev);
-      const program = source.program === "The Nest" ? nestProgram(current || previous || {}) : source.program;
-      const base = { athleteId, name: names.get(athleteId) || "(sin nombre)", program };
-      if (current && !current.paid) {
-        out.push({ ...base, status: "unpaid", amount: round2(current.price ?? previous?.price ?? 0), tariff: current.tariff || "" });
-      } else if (!current && previous && previous.paid && (Number(previous.durationMonths) || 1) <= 1) {
-        out.push({ ...base, status: "missing", amount: round2(previous.price || 0), tariff: previous.tariff || "" });
-      }
+    const expected = cents(prev.balance) + moved;
+    const diff = cents(cur.balance) - expected;
+    if (diff !== 0) {
+      report.balanceBreaks.push({ from: prev.date, to: cur.date, expected: round2(expected / 100), actual: cur.balance, diff: round2(diff / 100) });
     }
   }
-  return out.sort((a, b) => a.status.localeCompare(b.status) || a.program.localeCompare(b.program) || a.name.localeCompare(b.name));
+  const breakCovers = (a, b) => report.balanceBreaks.some((x) => x.from <= a && x.to >= b);
+
+  // 2) Huecos de cobertura entre periodos importados
+  const ranges = imports.length
+    ? imports.map((r) => ({ from: r.from, to: r.to }))
+    : [...sumBy(sorted, (m) => m.sourceFile || m.importBatch || "?", () => 0).keys()].map((file) => {
+      const list = sorted.filter((m) => (m.sourceFile || m.importBatch || "?") === file);
+      return { from: list[0].date, to: list.at(-1).date };
+    });
+  const merged = [];
+  for (const r of ranges.filter((x) => x.from && x.to).sort((a, b) => a.from.localeCompare(b.from))) {
+    const last = merged.at(-1);
+    if (last && r.from <= addDays(last.to, 1)) { if (r.to > last.to) last.to = r.to; } else merged.push({ ...r });
+  }
+  for (let i = 1; i < merged.length; i += 1) {
+    const from = addDays(merged[i - 1].to, 1);
+    const to = addDays(merged[i].from, -1);
+    const length = daysBetween(from, to) + 1;
+    if (length <= 3) continue;
+    const before = days.filter((d) => d.date <= merged[i - 1].to).at(-1);
+    const after = days.find((d) => d.date >= merged[i].from);
+    const balanceOk = before && after ? !breakCovers(before.date, after.date) : null;
+    report.gaps.push({ from, to, days: length, balanceOk });
+  }
+  report.coverage = merged;
+
+  // 3) Posibles duplicados entre archivos distintos
+  const byKey = new Map();
+  for (const m of sorted) {
+    const key = `${m.date}|${cents(m.amount)}`;
+    const list = byKey.get(key) || [];
+    list.push(m);
+    byKey.set(key, list);
+  }
+  for (const list of byKey.values()) {
+    const files = new Set(list.map((m) => m.sourceFile || m.importBatch || "?"));
+    if (list.length > 1 && files.size > 1) report.duplicates.push(list);
+  }
+
+  // 4) Antigüedad del último extracto
+  report.stale = daysBetween(report.last, today);
+  return report;
+}
+
+// ---------- Plan de importación ----------
+
+/**
+ * Decide qué movimientos de un archivo son nuevos sin duplicar ni perder:
+ * - already: mismo id (reimportar el mismo extracto o uno solapado del mismo formato).
+ * - suspected: mismo día e importe que uno ya guardado de otro archivo (p. ej. el
+ *   mismo periodo en Excel y en Norma 43): no se importan salvo que el saldo
+ *   demuestre que es otro movimiento.
+ * - fresh: el resto.
+ */
+export function planImport(existing, incoming) {
+  const existingIds = new Set(existing.map((m) => m.id));
+  const exByKey = new Map();
+  for (const m of existing) {
+    const key = `${m.date}|${cents(m.amount)}`;
+    const list = exByKey.get(key) || [];
+    list.push(m);
+    exByKey.set(key, list);
+  }
+  const incCount = new Map();
+  for (const m of incoming) {
+    const key = `${m.date}|${cents(m.amount)}`;
+    incCount.set(key, (incCount.get(key) || 0) + 1);
+  }
+  const already = [];
+  const fresh = [];
+  const suspected = [];
+  const usedSlots = new Map();
+  for (const m of incoming) if (existingIds.has(m.id)) {
+    already.push(m);
+    const key = `${m.date}|${cents(m.amount)}`;
+    usedSlots.set(key, (usedSlots.get(key) || 0) + 1);
+  }
+  for (const m of incoming) {
+    if (existingIds.has(m.id)) continue;
+    const key = `${m.date}|${cents(m.amount)}`;
+    const ex = exByKey.get(key) || [];
+    const allowed = Math.max(0, (incCount.get(key) || 0) - ex.length);
+    const taken = (usedSlots.get(`new|${key}`) || 0);
+    const hasBalance = Number.isFinite(m.balance) && m.balance !== null;
+    const exBalances = ex.filter((e) => Number.isFinite(e.balance) && e.balance !== null);
+    const provenDifferent = hasBalance && exBalances.length === ex.length && ex.length > 0 && !exBalances.some((e) => cents(e.balance) === cents(m.balance));
+    const provenSame = hasBalance && exBalances.some((e) => cents(e.balance) === cents(m.balance));
+    if (ex.length && provenSame) { suspected.push(m); continue; }
+    if (taken < allowed || provenDifferent || !ex.length) {
+      fresh.push(m);
+      usedSlots.set(`new|${key}`, taken + 1);
+    } else {
+      suspected.push(m);
+    }
+  }
+  return { fresh, already, suspected };
 }
 
 // ---------- Importación de extractos bancarios ----------
@@ -432,10 +578,17 @@ export function isNorma43(text) {
 export function parseNorma43(text) {
   const movements = [];
   let current = null;
+  let running = null;
   const yymmdd = (s) => `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4, 6)}`;
   for (const raw of String(text).split(/\r?\n/)) {
     const line = raw.padEnd(80, " ");
-    if (line.startsWith("22")) {
+    if (line.startsWith("11")) {
+      // Cabecera de cuenta: saldo inicial (posición 33 signo, 34-47 importe)
+      const sign = line.slice(32, 33) === "1" ? -1 : 1;
+      const initial = Number(line.slice(33, 47));
+      running = Number.isFinite(initial) ? sign * initial : null; // en céntimos
+      current = null;
+    } else if (line.startsWith("22")) {
       const sign = line.slice(27, 28) === "1" ? -1 : 1; // 1 = debe (cargo), 2 = haber (abono)
       const amount = Number(line.slice(28, 42)) / 100;
       current = {
@@ -445,6 +598,10 @@ export function parseNorma43(text) {
         amount: round2(sign * amount),
         balance: null,
       };
+      if (running !== null) {
+        running += Math.round(sign * amount * 100);
+        current.balance = round2(running / 100);
+      }
       movements.push(current);
     } else if (line.startsWith("23") && current) {
       const extra = `${line.slice(4, 42)} ${line.slice(42, 80)}`.replace(/\s+/g, " ").trim();
@@ -481,76 +638,12 @@ export function withStableIds(movements) {
   });
 }
 
-export function categorizeMovements(movements) {
-  return movements.map((m) => ({ ...m, category: m.category || categorize(m.description, m.amount) }));
-}
-
-// ---------- Conciliación ----------
-
-function daysBetween(a, b) {
-  return Math.abs((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
-}
-
 /**
- * Concilia un mes:
- * - Gastos: empareja cada cargo del banco con un gasto de OwlManage del mismo
- *   importe (±0,01 €) y fecha cercana (±toleranceDays). Lo que sobra a cada lado
- *   es lo que hay que revisar.
- * - Ingresos: el TPV liquida por días, así que se compara por totales:
- *   cobros con tarjeta en OwlManage vs abonos TPV en el banco, etc.
+ * Ordena del más antiguo al más reciente (muchos bancos exportan al revés,
+ * BBVA incluido) y numera cada movimiento con seq para conservar el orden.
  */
-export function reconcileMonth({ month, bankMovements = [], expenseRows = [], incomeRows = [], toleranceDays = 7 }) {
-  const bank = bankMovements.filter((m) => monthOf(m.date) === month);
-  const bankDebits = bank.filter((m) => m.amount < 0);
-  const bankCredits = bank.filter((m) => m.amount > 0);
-  const owlExpenses = expenseRows.filter((r) => r.month === month);
-
-  const used = new Set();
-  const matched = [];
-  const unmatchedBank = [];
-  const sortedDebits = [...bankDebits].sort((a, b) => a.date.localeCompare(b.date));
-  for (const mov of sortedDebits) {
-    const target = Math.abs(mov.amount);
-    let best = null;
-    let bestDist = Infinity;
-    owlExpenses.forEach((e, idx) => {
-      if (used.has(idx)) return;
-      if (Math.abs(e.amount - target) > 0.01) return;
-      const dist = e.date ? daysBetween(e.date, mov.date) : toleranceDays;
-      if (dist <= toleranceDays && dist < bestDist) { best = idx; bestDist = dist; }
-    });
-    if (best !== null) {
-      used.add(best);
-      matched.push({ bank: mov, expense: owlExpenses[best] });
-    } else {
-      unmatchedBank.push(mov);
-    }
-  }
-  const unmatchedExpenses = owlExpenses.filter((_, idx) => !used.has(idx));
-
-  const incomeMonth = incomeRows.filter((r) => r.month === month);
-  const owlByMethod = sumBy(incomeMonth, (r) => r.method);
-  const bankByCategory = sumBy(bankCredits, (m) => m.category || categorize(m.description, m.amount));
-  const pair = (label, owl, bankValue) => ({ label, owl: round2(owl), bank: round2(bankValue), diff: round2(bankValue - owl) });
-  const incomeChecks = [
-    pair("Tarjeta (OwlManage) vs abonos TPV (banco)", owlByMethod.get("Tarjeta") || 0, bankByCategory.get("Ingresos TPV") || 0),
-    pair("Bizum + transferencias", (owlByMethod.get("Bizum") || 0) + (owlByMethod.get("Transferencia") || 0),
-      (bankByCategory.get("Bizum recibido") || 0) + (bankByCategory.get("Transferencia recibida") || 0)),
-    pair("Domiciliaciones", owlByMethod.get("Domiciliación") || 0, bankByCategory.get("Cobro recibos socios") || 0),
-    pair("Efectivo cobrado vs efectivo ingresado en banco", owlByMethod.get("Efectivo") || 0, bankByCategory.get("Ingreso efectivo") || 0),
-  ];
-
-  return {
-    month,
-    bankIn: round2(bankCredits.reduce((a, m) => a + m.amount, 0)),
-    bankOut: round2(bankDebits.reduce((a, m) => a - m.amount, 0)),
-    matched,
-    unmatchedBank,
-    unmatchedExpenses,
-    incomeChecks,
-    otherBankCredits: bankCredits.filter((m) => {
-      const c = m.category || categorize(m.description, m.amount);
-      return c === "Otros ingresos";
-    }),
-  };
+export function finalizeParsed(movements) {
+  const list = movements.slice();
+  if (list.length > 1 && list[0].date > list.at(-1).date) list.reverse();
+  return withStableIds(list.map((m, i) => ({ ...m, seq: i })));
 }

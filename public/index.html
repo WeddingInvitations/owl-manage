@@ -23,7 +23,7 @@
     <!-- FullCalendar CDN -->
     <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet" />
     <!-- Capa visual OWL: no altera los estilos de visibilidad ni la lógica de las vistas. -->
-    <link rel="stylesheet" href="css/finance.css?v=20261211finanzas1" />
+    <link rel="stylesheet" href="css/finance.css?v=20261211banco1" />
     <link rel="stylesheet" href="css/owl-brand.css?v=20261114g" />
   </head>
   <body>
@@ -312,9 +312,9 @@
         <section id="financeView" class="view hidden">
           <div class="dashboard-intro">
             <div>
-              <p class="brand-eyebrow">OWL · FINANZAS</p>
+              <p class="brand-eyebrow">OWL · FINANZAS · BANCO</p>
               <h2><span id="financeMonthTitle">Finanzas</span><span class="brand-dot" aria-hidden="true">.</span></h2>
-              <p class="muted">Cobros y gastos de OwlManage en vivo, conciliados con el extracto del banco.</p>
+              <p class="muted">Análisis solo con los extractos del banco: lo que de verdad entra y sale.</p>
             </div>
             <div class="finance-controls">
               <select id="financeMonthSelect" aria-label="Mes"></select>
@@ -323,42 +323,76 @@
               <input id="financeImportFile" type="file" accept=".xlsx,.xls,.ods,.csv,.txt,.n43,.aeb,.q43" hidden />
             </div>
           </div>
-          <p id="financeImportStatus" class="muted small finance-import-status"></p>
+          <p id="financeImportStatus" class="muted small finance-import-status" role="status"></p>
+          <div id="financeQualityBanner"></div>
 
-          <div id="financeKpis" class="finance-kpis"></div>
-
-          <div class="card">
-            <div class="detail-header">
-              <h3>Ingresos vs gastos · 12 meses</h3>
-              <div class="finance-legend">
-                <span><i class="finance-swatch finance-bar-income"></i>Ingresos</span>
-                <span><i class="finance-swatch finance-bar-expense"></i>Gastos</span>
-              </div>
-            </div>
-            <div id="financeTrend" class="finance-trend"></div>
-            <p class="muted small">Pulsa un mes para verlo en detalle.</p>
-            <details><summary>Ver como tabla</summary><div id="financeTrendTable" class="table-responsive"></div></details>
+          <div id="financeEmpty" class="card hidden">
+            <h3>Empieza importando un extracto</h3>
+            <p class="muted">Descarga los movimientos de la cuenta del box desde la banca online en <b>Excel</b>, <b>CSV</b> o <b>Norma 43</b> y súbelo aquí. Si el archivo incluye la columna de saldo, se comprobará que no falte ni sobre ningún movimiento.</p>
+            <button id="financeEmptyImportBtn" class="btn" type="button">Importar extracto</button>
           </div>
 
-          <div class="finance-grid-3">
-            <div class="card"><h3>Ingresos por programa</h3><div id="financeByProgram"></div></div>
-            <div class="card"><h3>Ingresos por método de pago</h3><div id="financeByMethod"></div></div>
+          <div id="financeContent" class="hidden">
+            <div id="financeKpis" class="finance-kpis"></div>
+            <p id="financeKpiNote" class="muted small finance-kpi-note"></p>
+
             <div class="card">
-              <h3>Gastos por categoría</h3>
-              <label class="finance-check"><input id="financeIncludeEmployees" type="checkbox" /> Incluir pagos a empleados</label>
-              <div id="financeByCategory"></div>
+              <div class="detail-header">
+                <h3>Entradas vs salidas · 12 meses</h3>
+                <div class="finance-legend">
+                  <span><i class="finance-swatch finance-bar-income"></i>Entradas</span>
+                  <span><i class="finance-swatch finance-bar-expense"></i>Salidas</span>
+                </div>
+              </div>
+              <div id="financeTrend" class="finance-trend"></div>
+              <p class="muted small">Pulsa un mes para verlo en detalle. Los traspasos entre cuentas propias no se cuentan.</p>
+              <details><summary>Ver como tabla</summary><div id="financeTrendTable" class="table-responsive"></div></details>
+            </div>
+
+            <div class="card">
+              <h3>Saldo a fin de mes</h3>
+              <div id="financeBalance" class="finance-trend"></div>
+            </div>
+
+            <div class="finance-grid-2">
+              <div class="card"><h3>Entradas por canal</h3><div id="financeByChannel"></div></div>
+              <div class="card"><h3>Salidas por categoría</h3><p class="muted small">La marca vertical es la media de los 3 meses anteriores.</p><div id="financeByCategory"></div></div>
+            </div>
+
+            <div class="card">
+              <h3>Gastos fijos detectados</h3>
+              <div id="financeRecurring"></div>
+            </div>
+
+            <div class="card">
+              <div class="detail-header">
+                <h3>Movimientos del mes</h3>
+                <input id="financeMovFilter" type="search" placeholder="Filtrar por concepto o categoría" aria-label="Filtrar movimientos" />
+              </div>
+              <p class="muted small">Cambia la categoría de un movimiento concreto, o pulsa "+ regla" para que todos los parecidos se clasifiquen solos.</p>
+              <div id="financeMovements"></div>
             </div>
           </div>
 
-          <div class="card">
-            <h3>Cuotas pendientes de cobro</h3>
-            <div id="financePending"></div>
+          <div class="card" id="financeRules">
+            <h3>Reglas de categorías</h3>
+            <p class="muted small">Tus reglas mandan sobre las de serie. Un cambio hecho a mano en un movimiento manda sobre todo.</p>
+            <form id="financeRuleForm" class="finance-rule-form">
+              <input id="financeRuleKeyword" type="text" placeholder="El concepto contiene… (p. ej. juan garcia)" aria-label="Texto del concepto" required />
+              <select id="financeRuleSign" aria-label="Aplicar a">
+                <option value="-1">Salidas</option>
+                <option value="1">Entradas</option>
+                <option value="0">Ambas</option>
+              </select>
+              <select id="financeRuleCategory" aria-label="Categoría"></select>
+              <button class="btn small" type="submit">Añadir regla</button>
+            </form>
+            <div id="financeRuleList"></div>
           </div>
 
-          <div class="card">
-            <h3>Conciliación con el banco</h3>
-            <div id="financeReconcile"></div>
-            <div id="financeBankList"></div>
+          <div class="card" id="financeQuality">
+            <h3>Control de calidad de los extractos</h3>
+            <div id="financeQualityDetail"></div>
           </div>
         </section>
 
@@ -3738,7 +3772,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <!-- FullCalendar CDN -->
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
-    <script type="module" src="js/main.js?v=20261211finanzas1" defer></script>
+    <script type="module" src="js/main.js?v=20261211banco1" defer></script>
     
     <!-- Script de debugging simplificado -->
     <script>
