@@ -78,6 +78,17 @@ button { cursor: pointer; }
 .schedule-admin-add form { display:grid; grid-template-columns:minmax(240px,1fr) minmax(100px,140px) minmax(90px,120px) auto; align-items:end; gap:.8rem; margin-top:.85rem; }
 .schedule-admin-add label,.schedule-admin-slot-settings > label { display:grid; gap:.35rem; color:var(--muted); font-size:.75rem; font-weight:650; }
 .schedule-admin-add select,.schedule-admin-add input[type="number"],.schedule-admin-slot select,.schedule-admin-slot input[type="number"] { width:100%; min-height:38px; padding:.45rem .55rem; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); }
+.holiday-admin { margin-top:.9rem; }
+.holiday-admin summary { display:flex; align-items:center; justify-content:space-between; gap:.6rem; color:var(--muted); font-size:.75rem; cursor:pointer; }
+.holiday-admin summary h3::before { content:"▸"; display:inline-block; width:1.1em; }
+.holiday-admin[open] summary h3::before { content:"▾"; }
+.holiday-admin form { grid-template-columns:minmax(140px,180px) minmax(0,1fr) auto; }
+.holiday-admin input { width:100%; min-height:38px; padding:.45rem .55rem; border:1px solid var(--border); border-radius:7px; background:var(--surface); color:var(--text); font:inherit; }
+.holiday-admin-list { display:grid; gap:.4rem; max-height:260px; margin:.6rem 0 0; padding:0; overflow:auto; list-style:none; }
+.holiday-admin-list li { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.5rem .7rem; border:1px solid var(--border); border-radius:8px; background:var(--surface); }
+.holiday-admin-list li > div { display:grid; flex:1 1 180px; gap:.1rem; }
+.holiday-admin-list strong { color:var(--text); font-size:.82rem; }
+.holiday-admin-list span { color:var(--muted); font-size:.72rem; }
 .schedule-admin-days { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .7rem; min-width:0; padding:.45rem .6rem .6rem; margin:0; border:1px solid var(--border); border-radius:8px; }
 .schedule-admin-days legend { padding:0 .25rem; color:var(--muted); font-size:.72rem; }
 .schedule-admin-days label { display:inline-flex; align-items:center; gap:.25rem; color:var(--text); font-size:.72rem; }

@@ -35,6 +35,7 @@ async function main() {
     console.log(JSON.stringify({ ownerAccounts: owners.docs.map((doc) => ({ uid: doc.id,
       name: doc.data().displayName || '', matchesOperator: doc.data().email === account.user.email })) }));
   }
+  const customHolidays = (await db.collection('nest_holidays').doc('custom').get()).data()?.days || [];
   const plans = [];
   const sourceActors = new Map();
   for (const family of ['pilates', 'barre']) {
@@ -48,7 +49,7 @@ async function main() {
       const booking = doc.data();
       if (booking.bookedBy) sourceActors.set(booking.bookedBy, (sourceActors.get(booking.bookedBy) || 0) + 1);
       for (const dateKey of remainingDates(booking.dateKey, month)) {
-        if (holidayName(dateKey)) { holidays++; continue; }
+        if (holidayName(dateKey, customHolidays)) { holidays++; continue; }
         const target = await db.collection('nest_bookings')
           .doc(`${family}__${dateKey}__${booking.slotId}__${booking.athleteId}`).get();
         if (target.exists) existing++;

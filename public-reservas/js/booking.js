@@ -85,6 +85,8 @@ async function getMonthSessions(family, date) {
       startDate: dateKey(start),
       endDate: dateKey(end),
     }).then((result) => {
+      // Replace the whole month so a holiday removed by staff stops being shown.
+      for (const key of calendarHolidays.keys()) if (key.startsWith(monthKey(date))) calendarHolidays.delete(key);
       for (const holiday of result.data.holidays || []) calendarHolidays.set(holiday.date, holiday.name);
       const photos = result.data.memberPhotos || {};
       return (result.data.sessions || []).map((session) => ({
@@ -379,7 +381,9 @@ function createClassCard(session, family) {
 
   const full = session.reservedCount >= session.capacity;
   const isInstructor = session.canManageRoster;
-  if (session.actionsBlocked && !isInstructor && !session.past) {
+  if (session.myBookingStatus === "CANCELLED" && session.myCancellationReason === "HOLIDAY" && (isHoliday || session.past)) {
+    card.append(element("p", "nest-booking-message", "Tu reserva se canceló por ser festivo. Esta clase no cuenta en tu bono."));
+  } else if (session.actionsBlocked && !isInstructor && !session.past) {
     card.append(element("p", "nest-booking-message nest-payment-warning", "Acciones bloqueadas: la cuota del mes debe figurar como pagada en Owl Manage. Contacta con recepción y pulsa Actualizar horario cuando se registre el pago."));
   } else if (session.past && session.myBookingStatus === "BOOKED") {
     const attendanceMessage = session.myAttendanceMarked
@@ -759,7 +763,8 @@ export function initializeBookingSchedule() {
 
 export async function showBookingFamily(family, { forceRefresh = false } = {}) {
   if (!views[family]) return;
-  if (forceRefresh) invalidateMonthCache(family);
+  // Holidays affect both disciplines, so a forced refresh reloads them together.
+  if (forceRefresh) Object.keys(views).forEach((key) => invalidateMonthCache(key));
   activeFamily = family;
   const remainingLabel = document.getElementById("bookingRemaining");
   if (remainingLabel) {

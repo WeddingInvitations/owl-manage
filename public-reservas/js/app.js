@@ -20,7 +20,7 @@ import {
   setDoc,
   updateDoc,
 } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js";
-import { showBookingFamily } from "./booking.js?v=20261203holidays1";
+import { showBookingFamily } from "./booking.js?v=20261222holidays1";
 import { expandAdminSlots, mergeAdminRows } from "./admin-schedule-draft.mjs?v=20261112delete1";
 import { showToast } from "./toast.js";
 
@@ -31,6 +31,9 @@ const registerNestPortalAccount = httpsCallable(functions, "registerNestPortalAc
 const refreshNestPortalAccess = httpsCallable(functions, "refreshNestPortalAccess");
 const getNestAdminSchedule = httpsCallable(functions, "getNestAdminSchedule");
 const saveNestAdminSchedule = httpsCallable(functions, "saveNestAdminSchedule");
+const getNestHolidays = httpsCallable(functions, "getNestHolidays");
+const saveNestHoliday = httpsCallable(functions, "saveNestHoliday");
+const deleteNestHoliday = httpsCallable(functions, "deleteNestHoliday");
 const ui = {
   welcome: $("welcomePanel"),
   booking: $("bookingPanel"),
@@ -61,6 +64,13 @@ const ui = {
   scheduleAdminCount: $("scheduleAdminCount"),
   scheduleAdminSave: $("scheduleAdminSave"),
   scheduleAdminMessage: $("scheduleAdminMessage"),
+  holidayAdmin: $("holidayAdmin"),
+  holidayAdminForm: $("holidayAdminForm"),
+  holidayAdminDate: $("holidayAdminDate"),
+  holidayAdminName: $("holidayAdminName"),
+  holidayAdminMessage: $("holidayAdminMessage"),
+  holidayAdminList: $("holidayAdminList"),
+  holidayAdminCount: $("holidayAdminCount"),
   familyTabs: $("familyTabs"),
   memberName: $("memberName"),
 };
@@ -458,6 +468,108 @@ function openAdminSchedule() {
   adminFamily = selectedTab?.dataset.family || "pilates";
   ui.scheduleAdminModal.classList.remove("hidden");
   loadAdminSchedule(adminFamily);
+  ui.holidayAdminForm.reset();
+  loadHolidays();
+}
+
+function holidayDateLabel(date) {
+  return new Date(`${date}T12:00:00`).toLocaleDateString("es-ES", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+  });
+}
+
+function renderHolidays(holidays) {
+  ui.holidayAdminCount.textContent = `${holidays.length} próximo(s)`;
+  ui.holidayAdminList.replaceChildren(...holidays.map((holiday) => {
+    const item = document.createElement("li");
+    const text = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = holiday.name;
+    const detail = document.createElement("span");
+    detail.textContent = `${holidayDateLabel(holiday.date)}${holiday.custom ? "" : " · Festivo fijo"}${holiday.reservationCount ? ` · ${holiday.reservationCount} reserva(s)` : ""}`;
+    text.append(name, detail);
+    item.append(text);
+    const addAction = (label, action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-quiet";
+      button.textContent = label;
+      button.setAttribute("aria-label", `${label}: ${holiday.name}, ${holidayDateLabel(holiday.date)}`);
+      button.disabled = adminScheduleBusy;
+      button.addEventListener("click", action);
+      item.append(button);
+    };
+    // Bookings made before the day was a holiday can still be cleared from here.
+    if (holiday.reservationCount) addAction("Quitar reservas", () => addHoliday(holiday.date, holiday.name));
+    if (holiday.custom) addAction("Eliminar", () => removeHoliday(holiday));
+    return item;
+  }));
+}
+
+async function loadHolidays() {
+  showMessage(ui.holidayAdminMessage, "Cargando festivos…");
+  try {
+    const { data } = await getNestHolidays({});
+    ui.holidayAdminDate.min = data.today;
+    renderHolidays(data.holidays);
+    showMessage(ui.holidayAdminMessage, "");
+  } catch (error) {
+    console.error("Error loading The Nest holidays:", error);
+    ui.holidayAdminCount.textContent = "";
+    ui.holidayAdminList.replaceChildren();
+    showMessage(ui.holidayAdminMessage, getCallableMessage(error), true);
+  }
+}
+
+// Runs a holiday change, then reloads the list and the visible calendar.
+async function changeHolidays(progress, change) {
+  if (adminScheduleBusy) return;
+  setAdminBusy(true);
+  showMessage(ui.holidayAdminMessage, progress);
+  try {
+    const message = await change();
+    if (!message) {
+      showMessage(ui.holidayAdminMessage, "No se ha guardado ningún cambio.");
+      return;
+    }
+    await loadHolidays();
+    showMessage(ui.holidayAdminMessage, message);
+    showToast("Festivos actualizados", "success");
+    const visibleFamily = document.querySelector(".family-tab.is-active[data-family]")?.dataset.family || adminFamily;
+    await showBookingFamily(visibleFamily, { forceRefresh: true });
+  } catch (error) {
+    console.error("Error saving The Nest holidays:", error);
+    showMessage(ui.holidayAdminMessage, getCallableMessage(error), true);
+  } finally {
+    setAdminBusy(false);
+  }
+}
+
+function addHoliday(date, name) {
+  return changeHolidays("Guardando festivo…", async () => {
+    let result;
+    try {
+      result = await saveNestHoliday({ date, name });
+    } catch (error) {
+      if (!error.details?.requiresHolidayConfirmation) throw error;
+      const count = error.details.reservationCount;
+      if (!window.confirm(`El ${holidayDateLabel(date)} tiene ${count} reserva(s) entre Pilates y Barre.\n\nSe cancelarán todas y la clase se devolverá al bono de cada alumna.\n\n¿Continuar?`)) return null;
+      result = await saveNestHoliday({ date, name, confirmedReservations: count });
+    }
+    ui.holidayAdminForm.reset();
+    const { name: savedName, cancelledBookings } = result.data;
+    return cancelledBookings
+      ? `${savedName}: ${cancelledBookings} reserva(s) cancelada(s) y devuelta(s) al bono.`
+      : `${savedName}: festivo guardado. No había reservas ese día.`;
+  });
+}
+
+function removeHoliday(holiday) {
+  if (!window.confirm(`¿Eliminar el festivo «${holiday.name}» del ${holidayDateLabel(holiday.date)}?\n\nEse día se podrá volver a reservar. Las reservas que se cancelaron no se recuperan.`)) return;
+  changeHolidays("Eliminando festivo…", async () => {
+    await deleteNestHoliday({ date: holiday.date });
+    return `${holiday.name}: festivo eliminado. Ese día vuelve a admitir reservas.`;
+  });
 }
 
 function closeAdminSchedule() {
@@ -469,6 +581,10 @@ function closeAdminSchedule() {
 }
 
 ui.scheduleAdminOpen.addEventListener("click", openAdminSchedule);
+ui.holidayAdminForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  addHoliday(ui.holidayAdminDate.value, ui.holidayAdminName.value.trim());
+});
 ui.scheduleAdminClose.addEventListener("click", closeAdminSchedule);
 ui.scheduleAdminCancel.addEventListener("click", closeAdminSchedule);
 $("scheduleAdminReload").addEventListener("click", () => {

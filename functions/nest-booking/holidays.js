@@ -18,18 +18,23 @@ const EXTRA_HOLIDAYS = [
   { date: '2026-12-07', name: 'Día de la Constitución (traslado)' },
 ];
 
-function holidayName(dateKey) {
+// `custom` holds the { date, name } days added by staff from the administration panel.
+function holidayName(dateKey, custom = []) {
   return EXTRA_HOLIDAYS.find((holiday) => holiday.date === dateKey)?.name ||
-    FIXED_HOLIDAYS.find(([day]) => day === dateKey.slice(5))?.[1] || null;
+    FIXED_HOLIDAYS.find(([day]) => day === dateKey.slice(5))?.[1] ||
+    custom.find((holiday) => holiday.date === dateKey)?.name || null;
 }
 
-function holidaysInRange(startDate, endDate) {
+function holidaysInRange(startDate, endDate, custom = []) {
   const holidays = EXTRA_HOLIDAYS.filter((holiday) => holiday.date >= startDate && holiday.date <= endDate);
   for (let year = Number(startDate.slice(0, 4)); year <= Number(endDate.slice(0, 4)); year += 1) {
     for (const [day, name] of FIXED_HOLIDAYS) {
       const date = `${String(year).padStart(4, '0')}-${day}`;
       if (date >= startDate && date <= endDate) holidays.push({ date, name });
     }
+  }
+  for (const { date, name } of custom) {
+    if (date >= startDate && date <= endDate && !holidays.some((holiday) => holiday.date === date)) holidays.push({ date, name });
   }
   return holidays.sort((first, second) => first.date.localeCompare(second.date));
 }
