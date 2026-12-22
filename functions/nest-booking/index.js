@@ -379,6 +379,134 @@ exports.saveNestAdminSchedule = functions.runWith({ invoker: 'public' }).https.o
   return { success: true, slots: nextSlots, ...version };
 });
 
+// Days added by staff, shared by Pilates and Barre. Bookings read this document in
+// their transaction, so a holiday can never be saved while a booking slips through.
+const customHolidaysRef = () => db.collection('nest_holidays').doc('custom');
+
+async function getCustomHolidays(transaction = null) {
+  const snap = await (transaction ? transaction.get(customHolidaysRef()) : customHolidaysRef().get());
+  const days = snap.exists ? snap.data().days : null;
+  return Array.isArray(days) ? days : [];
+}
+
+function madridTodayKey() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+}
+
+// A class somebody attended did take place, so it is never cancelled or refunded.
+function isHolidayCancellable(booking) {
+  return booking.status === 'BOOKED' && booking.attended !== true;
+}
+
+exports.getNestHolidays = functions.runWith({ invoker: 'public' }).https.onCall(async (_data, context) => {
+  await requireNestStaff(requireAuth(context));
+  const today = madridTodayKey();
+  const [custom, upcoming] = await Promise.all([
+    getCustomHolidays(),
+    db.collection('nest_bookings').where('dateKey', '>=', today).get(),
+  ]);
+  const counts = new Map();
+  upcoming.docs.forEach((doc) => {
+    const booking = doc.data();
+    if (isHolidayCancellable(booking)) counts.set(booking.dateKey, (counts.get(booking.dateKey) || 0) + 1);
+  });
+  const lastCustom = custom.reduce((last, holiday) => (holiday.date > last ? holiday.date : last), '');
+  const nextYearEnd = `${Number(today.slice(0, 4)) + 1}-12-31`;
+  const holidays = holidaysInRange(today, lastCustom > nextYearEnd ? lastCustom : nextYearEnd, custom);
+  return {
+    today,
+    holidays: holidays.map((holiday) => ({
+      ...holiday,
+      custom: !holidayName(holiday.date),
+      reservationCount: counts.get(holiday.date) || 0,
+    })),
+  };
+});
+
+// Marks a day as holiday and cancels its bookings, giving each session back to its monthly quota.
+// For a day already in the fixed calendar it only cancels the bookings that were left.
+exports.saveNestHoliday = functions.runWith({ invoker: 'public' }).https.onCall(async (data, context) => {
+  const uid = requireAuth(context);
+  await requireNestStaff(uid);
+  const date = data.date;
+  if (!validDateKey(date)) fail('invalid-argument', 'Selecciona una fecha válida.');
+  if (date < madridTodayKey()) fail('invalid-argument', 'No se pueden marcar como festivo días pasados.');
+  const fixedName = holidayName(date);
+  const name = fixedName || String(data.name || '').trim() || 'Festivo';
+  if (name.length > 60) fail('invalid-argument', 'El nombre del festivo admite como máximo 60 caracteres.');
+  const cancelledBookings = await db.runTransaction(async (transaction) => {
+    const [custom, bookings, sessions] = await Promise.all([
+      getCustomHolidays(transaction),
+      transaction.get(db.collection('nest_bookings').where('dateKey', '==', date)),
+      transaction.get(db.collection('nest_class_sessions').where('dateKey', '==', date)),
+    ]);
+    const cancelled = bookings.docs.filter((doc) => isHolidayCancellable(doc.data()));
+    if (cancelled.length && !(Number.isInteger(data.confirmedReservations) && data.confirmedReservations >= cancelled.length)) {
+      fail('failed-precondition', 'Ese día hay clases con reservas. Confirma su cancelación para continuar.', {
+        requiresHolidayConfirmation: true, reservationCount: cancelled.length,
+      });
+    }
+    const refunds = new Map();
+    cancelled.forEach((doc) => {
+      const booking = doc.data();
+      const key = `${booking.athleteId}__${booking.family}__${monthKey(date)}`;
+      refunds.set(key, (refunds.get(key) || 0) + 1);
+    });
+    const usageSnapshots = await Promise.all(Array.from(refunds.keys(), (key) =>
+      transaction.get(db.collection('nest_monthly_usage').doc(key))));
+    const timestamp = admin.firestore.FieldValue.serverTimestamp();
+    cancelled.forEach((doc) => transaction.update(doc.ref, {
+      status: 'CANCELLED', cancellationReason: 'HOLIDAY', cancelledBy: uid, cancelledAt: timestamp,
+    }));
+    const attendedBySession = new Map();
+    bookings.docs.forEach((doc) => {
+      const booking = doc.data();
+      if (booking.status !== 'BOOKED' || isHolidayCancellable(booking)) return;
+      attendedBySession.set(booking.sessionId, (attendedBySession.get(booking.sessionId) || 0) + 1);
+    });
+    sessions.docs.forEach((doc) => transaction.update(doc.ref, {
+      reservedCount: attendedBySession.get(doc.id) || 0, updatedAt: timestamp,
+    }));
+    usageSnapshots.forEach((snap) => {
+      if (snap.exists) transaction.update(snap.ref, {
+        bookedCount: Math.max(0, Number(snap.data().bookedCount || 0) - refunds.get(snap.id)),
+        updatedAt: timestamp,
+      });
+    });
+    if (!fixedName) {
+      transaction.set(customHolidaysRef(), {
+        days: [...custom.filter((holiday) => holiday.date !== date), { date, name }]
+          .sort((first, second) => first.date.localeCompare(second.date)),
+        updatedAt: timestamp,
+        updatedBy: uid,
+      });
+    }
+    return cancelled.length;
+  });
+  return { success: true, date, name, cancelledBookings };
+});
+
+// Reopens the day for new bookings. Cancelled bookings are not restored.
+exports.deleteNestHoliday = functions.runWith({ invoker: 'public' }).https.onCall(async (data, context) => {
+  const uid = requireAuth(context);
+  await requireNestStaff(uid);
+  if (!validDateKey(data.date)) fail('invalid-argument', 'Selecciona una fecha válida.');
+  await db.runTransaction(async (transaction) => {
+    const custom = await getCustomHolidays(transaction);
+    if (!custom.some((holiday) => holiday.date === data.date)) {
+      fail('not-found', 'Ese festivo ya no está en la lista o es un festivo fijo del calendario.');
+    }
+    transaction.set(customHolidaysRef(), {
+      days: custom.filter((holiday) => holiday.date !== data.date),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedBy: uid,
+    });
+  });
+  return { success: true, date: data.date };
+});
+
 function validateAdminSlots(slots) {
   if (!Array.isArray(slots) || slots.length > 40) {
     fail('invalid-argument', 'El horario debe contener como máximo 40 clases semanales.');
@@ -646,9 +774,10 @@ exports.getNestBookingSchedule = functions.https.onCall(async (data, context) =>
   await assertFamilyAccess(profile, family);
   const isStaff = STAFF_ROLES.has(profile.role);
   const isInstructor = profile.role === 'NEST_INSTRUCTOR';
-  const [athlete, slots] = await Promise.all([
+  const [athlete, slots, customHolidays] = await Promise.all([
     profile.role === 'NEST_STUDENT' ? getStudentAthlete(profile, uid) : null,
     getEffectiveSlots(family),
+    getCustomHolidays(),
   ]);
   const sessionInputs = [];
   const ownBookingsBySession = new Map();
@@ -755,7 +884,7 @@ exports.getNestBookingSchedule = functions.https.onCall(async (data, context) =>
     const membership = memberships.get(session.month) || null;
     const monthlyUsed = membership ? usageCounts.get(session.month) || 0 : 0;
     const startAt = localTimeToDate(session.dateKey, session.startTime);
-    const holiday = holidayName(session.dateKey);
+    const holiday = holidayName(session.dateKey, customHolidays);
     return {
       id: session.id, family, dateKey: session.dateKey, slotId: session.slotId,
       isHoliday: Boolean(holiday), holidayName: holiday,
@@ -768,6 +897,7 @@ exports.getNestBookingSchedule = functions.https.onCall(async (data, context) =>
       ),
       isBooked: Boolean(bookingSnap?.exists && bookingSnap.data().status === 'BOOKED'),
       myBookingStatus: bookingSnap?.exists ? bookingSnap.data().status || null : null,
+      myCancellationReason: bookingSnap?.data()?.cancellationReason || null,
       myAttended: Boolean(bookingSnap?.exists && bookingSnap.data().attended),
       myAttendanceMarked: Boolean(bookingSnap?.exists &&
         (bookingSnap.data().attended === true || bookingSnap.data().attendedAt)),
@@ -792,7 +922,7 @@ exports.getNestBookingSchedule = functions.https.onCall(async (data, context) =>
   const memberPhotos = Object.fromEntries(attendeeUids
     .map((attendeeUid) => [attendeeUid, profileByUid.get(attendeeUid)?.photoUrl || ''])
     .filter(([, photoUrl]) => Boolean(photoUrl)));
-  return { family, sessions, memberPhotos, holidays: holidaysInRange(startDate, endDate) };
+  return { family, sessions, memberPhotos, holidays: holidaysInRange(startDate, endDate, customHolidays) };
 });
 
 // Allow browser preflight at the HTTP layer; requireAuth/requireNestStaff protect the directory.
@@ -816,6 +946,11 @@ exports.getNestBookingAthletes = functions.runWith({ invoker: 'public' }).https.
   };
 });
 
+function assertNotHoliday(dateKey, customHolidays) {
+  const holiday = holidayName(dateKey, customHolidays);
+  if (holiday) fail('failed-precondition', `No se pueden reservar clases en días festivos: ${holiday}.`);
+}
+
 async function bookOneNestClass(data, context) {
   const uid = requireAuth(context);
   const family = validateFamily(data.family);
@@ -823,8 +958,7 @@ async function bookOneNestClass(data, context) {
   if (!validDateKey(dateKey) || typeof slotId !== 'string' || !slotId || slotId.includes('__')) {
     fail('invalid-argument', 'Clase no válida.');
   }
-  const holiday = holidayName(dateKey);
-  if (holiday) fail('failed-precondition', `No se pueden reservar clases en días festivos: ${holiday}.`);
+  assertNotHoliday(dateKey, await getCustomHolidays());
   const [scheduledSlot, profile] = await Promise.all([
     findScheduledSlot(family, dateKey, slotId), getProfile(uid),
   ]);
@@ -873,6 +1007,7 @@ async function bookOneNestClass(data, context) {
       transaction.get(sessionRef), transaction.get(bookingRef), transaction.get(usageRef),
       findMonthlyMembership(athlete.ref.id, family, month, transaction, staffBooking), transaction.get(athlete.ref),
     ]);
+    assertNotHoliday(dateKey, await getCustomHolidays(transaction));
     if (data.preserveCancelled && data.repeatSource) {
       const source = await transaction.get(db.collection('nest_bookings').doc(`${data.repeatSource}__${athlete.ref.id}`));
       if (!source.exists || source.data().status !== 'BOOKED') {
@@ -946,8 +1081,9 @@ async function bookOneNestClass(data, context) {
 
 async function repeatNestBooking(data, context, month) {
   const results = [];
+  const customHolidays = await getCustomHolidays();
   for (const dateKey of remainingDates(data.dateKey, month)) {
-    const holiday = holidayName(dateKey);
+    const holiday = holidayName(dateKey, customHolidays);
     if (holiday) {
       results.push({ dateKey, status: 'SKIPPED', reason: 'HOLIDAY', holidayName: holiday });
       continue;

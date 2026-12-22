@@ -12,7 +12,7 @@
     <link rel="manifest" href="manifest.webmanifest?v=20261112logo1" />
     <link rel="apple-touch-icon" sizes="180x180" href="icons/the-nest-180.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="icons/the-nest-32.png" />
-    <link rel="stylesheet" href="css/styles.css?v=20261201compactheader1" />
+    <link rel="stylesheet" href="css/styles.css?v=20261222holidays1" />
     <link rel="stylesheet" href="css/booking.css?v=20261203holidays1" />
   </head>
   <body>
@@ -135,6 +135,17 @@
           <button id="scheduleAdminClose" class="button button-quiet" type="button" aria-label="Cerrar">×</button>
         </div>
         <p class="schedule-admin-help">Gestiona cada día y hora por separado. Al eliminar una clase con reservas futuras, se pedirá confirmación para cancelarlas y devolver las sesiones al bono.</p>
+        <details id="holidayAdmin" class="schedule-admin-add holiday-admin">
+          <summary><h3>Días festivos</h3><span id="holidayAdminCount"></span></summary>
+          <p class="schedule-admin-help">Se aplican al momento a Pilates y Barre. Las reservas de ese día se cancelan y la clase se devuelve al bono de cada alumna.</p>
+          <form id="holidayAdminForm">
+            <label>Fecha<input id="holidayAdminDate" type="date" required /></label>
+            <label>Nombre (opcional)<input id="holidayAdminName" type="text" maxlength="60" placeholder="Ej. Fiesta local" /></label>
+            <button class="button button-primary" type="submit">Añadir festivo</button>
+          </form>
+          <p id="holidayAdminMessage" class="form-message" aria-live="polite"></p>
+          <ul id="holidayAdminList" class="holiday-admin-list"></ul>
+        </details>
         <div id="scheduleAdminFamilies" class="schedule-admin-families" role="tablist" aria-label="Disciplina">
           <button class="family-tab is-active" type="button" role="tab" data-admin-family="pilates" aria-selected="true">The Nest Pilates</button>
           <button class="family-tab" type="button" role="tab" data-admin-family="barre" aria-selected="false">The Nest Barre</button>
@@ -172,6 +183,6 @@
     <footer class="site-footer"><span>THE NEST</span><span>Muévete a tu ritmo.</span></footer>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="js/guide.js?v=20261112guide2"></script>
-    <script type="module" src="js/app.js?v=20261201bookingheader1"></script>
+    <script type="module" src="js/app.js?v=20261222holidays1"></script>
   </body>
 </html>

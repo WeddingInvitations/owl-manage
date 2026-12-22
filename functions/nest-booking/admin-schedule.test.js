@@ -938,3 +938,131 @@ test('Barre weekday removal cancels all matching weeks and leaves Pilates untouc
   assert.equal(records.get('nest_monthly_usage/student__barre__2099-01').bookedCount, 0);
   assert.equal(records.get(configKey).version, 1);
 });
+
+function holidayEntries() {
+  const entries = studentEntries(2);
+  const id = `pilates__${futureMonday}__${slot.id}`;
+  const barreId = `barre__${futureMonday}__barre-slot`;
+  for (let index = 0; index < 2; index += 1) {
+    entries[`nest_bookings/${id}__athlete${index}`] = { sessionId: id, family: 'pilates', dateKey: futureMonday,
+      slotId: slot.id, startTime: '18:00', athleteId: `athlete${index}`, status: 'BOOKED', attended: false };
+    entries[`nest_monthly_usage/athlete${index}__pilates__2099-01`] = { bookedCount: 3 };
+  }
+  entries[`nest_bookings/${barreId}__athlete0`] = { sessionId: barreId, family: 'barre', dateKey: futureMonday,
+    slotId: 'barre-slot', startTime: '11:00', athleteId: 'athlete0', status: 'BOOKED', attended: false };
+  entries['nest_monthly_usage/athlete0__barre__2099-01'] = { bookedCount: 1 };
+  entries[`nest_bookings/pilates__2099-01-07__${slot.id}__athlete0`] = { sessionId: `pilates__2099-01-07__${slot.id}`,
+    family: 'pilates', dateKey: '2099-01-07', slotId: slot.id, startTime: '18:00', athleteId: 'athlete0', status: 'BOOKED' };
+  entries[`nest_class_sessions/${id}`] = { family: 'pilates', dateKey: futureMonday, slotId: slot.id, reservedCount: 2 };
+  entries[`nest_class_sessions/${barreId}`] = { family: 'barre', dateKey: futureMonday, slotId: 'barre-slot', reservedCount: 1 };
+  return { entries, id, barreId };
+}
+
+for (const role of ['NEST_STUDENT', 'NEST_INSTRUCTOR', 'PENDING']) {
+  test(`${role} cannot manage holidays`, async () => {
+    const { handlers, records } = setup(role);
+    const before = JSON.stringify([...records]);
+    await assert.rejects(handlers.getNestHolidays({}, context), { code: 'permission-denied' });
+    await assert.rejects(handlers.saveNestHoliday({ date: futureMonday }, context), { code: 'permission-denied' });
+    await assert.rejects(handlers.deleteNestHoliday({ date: futureMonday }, context), { code: 'permission-denied' });
+    await assert.rejects(handlers.saveNestHoliday({ date: futureMonday }, {}), { code: 'unauthenticated' });
+    assert.equal(JSON.stringify([...records]), before);
+  });
+}
+
+test('adding a holiday asks for confirmation, then cancels both disciplines and refunds the quota', async () => {
+  const { entries, id, barreId } = holidayEntries();
+  const { handlers, records } = setup('ADMIN', entries);
+  const before = JSON.stringify([...records]);
+  for (const confirmedReservations of [undefined, 2]) {
+    await assert.rejects(handlers.saveNestHoliday({ date: futureMonday, name: 'Fiesta local', confirmedReservations }, context),
+      (error) => error.details.requiresHolidayConfirmation && error.details.reservationCount === 3);
+  }
+  assert.equal(JSON.stringify([...records]), before);
+
+  const saved = await handlers.saveNestHoliday({ date: futureMonday, name: ' Fiesta local ', confirmedReservations: 3 }, context);
+  assert.equal(saved.cancelledBookings, 3);
+  for (const key of [`${id}__athlete0`, `${id}__athlete1`, `${barreId}__athlete0`]) {
+    assert.equal(records.get(`nest_bookings/${key}`).status, 'CANCELLED');
+    assert.equal(records.get(`nest_bookings/${key}`).cancellationReason, 'HOLIDAY');
+  }
+  assert.equal(records.get(`nest_bookings/pilates__2099-01-07__${slot.id}__athlete0`).status, 'BOOKED');
+  assert.equal(records.get(`nest_class_sessions/${id}`).reservedCount, 0);
+  assert.equal(records.get(`nest_class_sessions/${barreId}`).reservedCount, 0);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2099-01').bookedCount, 2);
+  assert.equal(records.get('nest_monthly_usage/athlete1__pilates__2099-01').bookedCount, 2);
+  assert.equal(records.get('nest_monthly_usage/athlete0__barre__2099-01').bookedCount, 0);
+
+  // Saving again must not refund twice.
+  assert.equal((await handlers.saveNestHoliday({ date: futureMonday, name: 'Fiesta local' }, context)).cancelledBookings, 0);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2099-01').bookedCount, 2);
+  assert.equal(records.get('nest_holidays/custom').days.length, 1);
+});
+
+test('a staff holiday blocks bookings and repetition until it is deleted', async () => {
+  const { entries } = holidayEntries();
+  const { handlers } = setup('OWNER', entries, { now: '2098-12-20T10:00:00Z' });
+  await handlers.saveNestHoliday({ date: futureMonday, name: 'Fiesta local', confirmedReservations: 3 }, context);
+  await handlers.saveNestHoliday({ date: '2099-01-12' }, context);
+  for (const [data, caller] of [[bookingInput, studentContext], [{ ...bookingInput, athleteId: 'athlete0' }, context]]) {
+    await assert.rejects(handlers.bookNestClass(data, caller),
+      (error) => error.code === 'failed-precondition' && /festivos: Fiesta local/.test(error.message));
+  }
+  const range = { family: 'pilates', startDate: futureMonday, endDate: futureMonday };
+  const schedule = await handlers.getNestBookingSchedule(range, studentContext);
+  assert.equal(schedule.holidays[0].name, 'Fiesta local');
+  assert.equal(schedule.sessions[0].holidayName, 'Fiesta local');
+  assert.equal(schedule.sessions[0].canBook, false);
+  assert.equal(schedule.sessions[0].myCancellationReason, 'HOLIDAY');
+
+  const { holidays } = await handlers.getNestHolidays({}, context);
+  assert.deepEqual(holidays.filter((holiday) => holiday.custom).map((holiday) => holiday.name), ['Fiesta local', 'Festivo']);
+
+  await handlers.deleteNestHoliday({ date: futureMonday }, context);
+  await assert.rejects(handlers.deleteNestHoliday({ date: futureMonday }, context), { code: 'not-found' });
+  const booked = await handlers.bookNestClass({ ...bookingInput, athleteId: 'athlete0' }, context);
+  assert.equal(booked.monthlyUsed, 3);
+  // December 29 belongs to January's first working week, so it repeats through January.
+  const seed = await handlers.bookNestClass({ ...bookingInput, dateKey: '2098-12-29', athleteId: 'athlete1' }, context);
+  assert.equal(seed.repeated.find((item) => item.dateKey === '2099-01-12').reason, 'HOLIDAY');
+});
+
+test('a booking that races with a new holiday is rejected inside its transaction', async () => {
+  const { entries } = holidayEntries();
+  delete entries[`nest_bookings/pilates__${futureMonday}__${slot.id}__athlete0`];
+  const { handlers, records } = setup('OWNER', entries, {
+    beforeTransaction: (_setTime, all) => all.set('nest_holidays/custom', { days: [{ date: futureMonday, name: 'Fiesta local' }] }),
+  });
+  await assert.rejects(handlers.bookNestClass(bookingInput, studentContext), (error) => /festivos/.test(error.message));
+  assert.equal(records.has(`nest_bookings/pilates__${futureMonday}__${slot.id}__athlete0`), false);
+});
+
+test('fixed holidays can be cleared of old bookings without duplicating or deleting them', async () => {
+  const entries = studentEntries(1);
+  const id = `pilates__2026-12-25__${slot.id}`;
+  entries[`nest_bookings/${id}__athlete0`] = { sessionId: id, family: 'pilates', dateKey: '2026-12-25', slotId: slot.id,
+    startTime: '18:00', athleteId: 'athlete0', status: 'BOOKED', attended: false };
+  entries['nest_monthly_usage/athlete0__pilates__2026-12'] = { bookedCount: 4 };
+  const { handlers, records } = setup('OWNER', entries, { now: '2026-12-22T10:00:00Z' });
+  const christmas = (await handlers.getNestHolidays({}, context)).holidays[0];
+  assert.deepEqual({ ...christmas }, { date: '2026-12-25', name: 'Navidad', custom: false, reservationCount: 1 });
+  await handlers.saveNestHoliday({ date: '2026-12-25', confirmedReservations: 1 }, context);
+  assert.equal(records.get('nest_monthly_usage/athlete0__pilates__2026-12').bookedCount, 3);
+  assert.equal(records.has('nest_holidays/custom'), false);
+  await assert.rejects(handlers.deleteNestHoliday({ date: '2026-12-25' }, context), { code: 'not-found' });
+});
+
+test('holidays reject past or invalid dates and keep classes already attended today', async () => {
+  const { entries, id } = holidayEntries();
+  entries[`nest_bookings/${id}__athlete1`].attended = true;
+  const { handlers, records } = setup('OWNER', entries, { now: `${futureMonday}T20:00:00Z` });
+  for (const date of ['2099-01-04', '2099-02-30', '', undefined]) {
+    await assert.rejects(handlers.saveNestHoliday({ date }, context), { code: 'invalid-argument' });
+  }
+  await assert.rejects(handlers.saveNestHoliday({ date: futureMonday, name: 'x'.repeat(61) }, context), { code: 'invalid-argument' });
+  const saved = await handlers.saveNestHoliday({ date: futureMonday, confirmedReservations: 2 }, context);
+  assert.equal(saved.cancelledBookings, 2);
+  assert.equal(records.get(`nest_bookings/${id}__athlete1`).status, 'BOOKED');
+  assert.equal(records.get(`nest_class_sessions/${id}`).reservedCount, 1);
+  assert.equal(records.get('nest_monthly_usage/athlete1__pilates__2099-01').bookedCount, 3);
+});
